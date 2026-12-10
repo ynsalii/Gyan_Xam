@@ -34,11 +34,16 @@ ruleset the hand parser cannot compile.
 .venv/bin/python test_night0.py    # replays Night_Watch_Night_0.json field-for-field
 .venv/bin/python test_edge.py      # duplicates, stale, mismatch, validation,
                                    # hold capacity, freeze, INTERNAL + verdicts, RULES_UPDATE
+.venv/bin/python test_hidden_nights.py  # adversarial hidden nights (reworded rules, delivery faults)
+.venv/bin/python test_rush.py           # rush bursts, p95 latency, cross-session isolation
+.venv/bin/python test_fuzz.py           # validation fuzz + contract schema + session isolation
 ```
 
 Night 0 replay: **7/7 deliveries match exactly** (incl. seq 6: HOLD by R-ATO-03,
 `balance_after` 65000, facts `{f.mins_since_sim_swap: 15, counterparty.is_new: true,
 f.out_count_10m: 0, f.failed_logins_45m: 2}`). Edge suite: **34/34 checks pass**.
+Parser suite: **51 checks pass** (incl. QA regression checks for parser bugs 1–5).
+Hidden nights: **74 pass**. Rush: **13 pass**. Fuzz: **89 pass**.
 Also verified: unparseable ruleset → `422 COMPILATION_FAILED` (no key set), the
 night then runs on its default, a duplicate of the 422 repeats the 422, and 30
 parallel transfers on one account produce 30 exact sequential balances.
@@ -134,4 +139,5 @@ stdlib only besides the two packages above. No external calls at request time.
 
 - `main.py` — the whole service (evaluator, features, compiler, sessions, API)
 - `test_parser.py`, `test_night0.py`, `test_edge.py` — tests (see above)
+- `test_hidden_nights.py`, `test_rush.py`, `test_fuzz.py` — adversarial, load and fuzz tests
 - `requirements.txt`, `render.yaml`, `fly.toml`, `Dockerfile`, `.gitignore`
