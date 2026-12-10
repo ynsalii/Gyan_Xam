@@ -500,13 +500,13 @@ def test_rule_language_strict_types_missing_facts_unicode_and_disabled_rules(cli
                 "id": "R-MISSING-NEQ",
                 "priority": 10,
                 "enabled": True,
-                "text": 'If the memo is not equal to "safe", decline it as social engineering scam, and don\'t check any further rules.',
+                "text": 'If the memo is not equal to "safe", decline it as a social engineering scam, and don\'t check any further rules.',
             },
             {
                 "id": "R-UNICODE-MEMO",
                 "priority": 20,
                 "enabled": True,
-                "text": 'If the memo contains any of these, ignoring case: "café", "bKash" and the amount is less than 5000000000 Taka, hold it for the analysts as social engineering scam, and keep checking the rest.',
+                "text": 'If the memo contains any of these, ignoring case: "café", "bKash" and the amount is less than 5000000000 Taka, hold it for the analysts as a social engineering scam, and keep checking the rest.',
             },
         ],
     }
@@ -548,7 +548,7 @@ def test_unicode_nfc_contains_any_match(client: httpx.Client) -> None:
                 "id": "R-NFC-1",
                 "priority": 10,
                 "enabled": True,
-                "text": 'If the memo contains any of these, ignoring case: "café" and the amount is less than 5000000000 Taka, hold it for the analysts as social engineering scam, and don\'t check any further rules.',
+                "text": 'If the memo contains any of these, ignoring case: "café" and the amount is less than 5000000000 Taka, hold it for the analysts as a social engineering scam, and don\'t check any further rules.',
             }
         ],
     }
