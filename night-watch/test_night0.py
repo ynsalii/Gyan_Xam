@@ -6,12 +6,35 @@ Usage: python test_night0.py [base_url]   (default http://127.0.0.1:8000)
 The server must already be running (uvicorn main:app --workers 1).
 """
 import json
+import os
 import sys
 import threading
 import urllib.request
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8000"
-NIGHT0 = "../problem/problem_set/Night_Watch_Night_0.json"
+# Night 0 oracle location. In the new repo the service lives at the root, so
+# problem/ may sit INSIDE the repo (problem/problem_set/...) or as a SIBLING
+# of the repo folder (../problem/problem_set/...). Try inside first, then
+# sibling, and fail loudly naming both paths if neither exists.
+NIGHT0_CANDIDATES = [
+    "problem/problem_set/Night_Watch_Night_0.json",
+    "../problem/problem_set/Night_Watch_Night_0.json",
+]
+
+
+def find_night0():
+    for path in NIGHT0_CANDIDATES:
+        if os.path.exists(path):
+            return path
+    print("ERROR: Night 0 oracle not found. Tried:", file=sys.stderr)
+    for path in NIGHT0_CANDIDATES:
+        print(f"  - {path}", file=sys.stderr)
+    print("Put problem/problem_set/Night_Watch_Night_0.json inside the repo "
+          "or as a sibling of it, then re-run.", file=sys.stderr)
+    sys.exit(2)
+
+
+NIGHT0 = find_night0()
 
 
 def post(event):

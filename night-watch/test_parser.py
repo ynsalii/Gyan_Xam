@@ -85,6 +85,203 @@ check("ruleset default", default, {"decision": "APPROVE", "reason": "NONE"})
 check("ruleset rule count", len(rules), 2)
 check("ruleset R-ATO-03 when", [r for r in rules if r["id"] == "R-ATO-03"][0]["when"], EXP_R2B)
 
+# ---------------------------------------------------------------- QA regressions
+# Four rule-parser bugs from the QA report (40/44). Bugs 1 and 4A were fixed
+# by the earlier upgrade; bugs 2+3 (inclusive phrasing) and 4B (empty lists)
+# are fixed here. Each bug gets a compile check, an eval check where it
+# applies, and bug 1 gets an end-to-end API check as well.
+R_TYPE_TEXT = ("If whether the payee is new equals the number 1, then decline "
+               "it as mule activity, and keep checking the rest.")
+r_type = parse_rule_text(R_TYPE_TEXT)
+check("QA bug1 compile is_new eq 1 (strict type, SS1.4)",
+      r_type["when"], {"fact": "counterparty.is_new", "op": "eq", "value": 1})
+check("QA bug1 eval bool True vs number 1 is false",
+      eval_cond(r_type["when"], {"counterparty.is_new": True}), False)
+check("QA bug1 eval bool False vs number 1 is false",
+      eval_cond(r_type["when"], {"counterparty.is_new": False}), False)
+
+R_SUM_INC = ("If the total of outgoing payments (transfers, MFS cash-outs, card "
+             "payments or bill payments) from the same account in the 30 minutes "
+             "before this one, counting the current event, is 40000 Taka or more, "
+             "then hold it for the analysts as mule activity, and keep checking "
+             "the rest.")
+check("QA bug2 compile counting the current event -> out_sum_30m_inc",
+      parse_rule_text(R_SUM_INC)["when"],
+      {"fact": "f.out_sum_30m_inc", "op": "gte", "value": 40000})
+R_SUM_INC2 = R_SUM_INC.replace("counting the current event",
+                               "the current event also counts")
+check("QA bug2 compile the current event also counts -> out_sum_30m_inc",
+      parse_rule_text(R_SUM_INC2)["when"],
+      {"fact": "f.out_sum_30m_inc", "op": "gte", "value": 40000})
+R_SUM_NOINC = R_SUM_INC.replace(", counting the current event", "")
+check("QA bug2 control without inclusive phrase -> out_sum_30m",
+      parse_rule_text(R_SUM_NOINC)["when"],
+      {"fact": "f.out_sum_30m", "op": "gte", "value": 40000})
+
+R_SEND_INC = ("If the number of different senders of transfers to the same payee "
+              "in the 60 minutes before this one, counting the current event, is 3 "
+              "or more, then decline it as mule activity, and keep checking the "
+              "rest.")
+check("QA bug3 compile counting the current event -> senders_to_cp_60m",
+      parse_rule_text(R_SEND_INC)["when"],
+      {"fact": "f.senders_to_cp_60m", "op": "gte", "value": 3})
+R_SEND_INC2 = R_SEND_INC.replace("counting the current event",
+                                 "the current one also counts")
+check("QA bug3 compile the current one also counts -> senders_to_cp_60m",
+      parse_rule_text(R_SEND_INC2)["when"],
+      {"fact": "f.senders_to_cp_60m", "op": "gte", "value": 3})
+R_SEND_NOINC = R_SEND_INC.replace(", counting the current event", "")
+check("QA bug3 control without inclusive phrase -> payers_60m",
+      parse_rule_text(R_SEND_NOINC)["when"],
+      {"fact": "f.payers_60m", "op": "gte", "value": 3})
+
+R_MISS_TEXT = ("If the memo is missing or null, then hold it for the analysts as "
+               "an account takeover, and keep checking the rest.")
+r_miss = parse_rule_text(R_MISS_TEXT)
+check("QA bug4A compile memo is missing or null -> is_missing",
+      r_miss["when"], {"fact": "event.memo", "op": "is_missing", "value": None})
+check("QA bug4A eval memo absent is true",
+      eval_cond(r_miss["when"], {}), True)
+check("QA bug4A eval memo present is false",
+      eval_cond(r_miss["when"], {"event.memo": "x"}), False)
+
+R_ONE_EMPTY = ("If the merchant country is one of an empty list of values, which "
+               "is never true, then decline it as card testing, and keep checking "
+               "the rest.")
+check("QA bug4B compile one of an empty list -> any[] (never true)",
+      parse_rule_text(R_ONE_EMPTY)["when"], {"any": []})
+R_ALL_EMPTY = ("If all of an empty list of conditions are met, which is always "
+               "true, then approve it, and keep checking the rest.")
+check("QA bug4B compile all of an empty list -> all[] (always true)",
+      parse_rule_text(R_ALL_EMPTY)["when"], {"all": []})
+R_ANY_EMPTY = ("If any of an empty list of conditions is met, which is never "
+               "true, then decline it as card testing, and keep checking the "
+               "rest.")
+check("QA bug4B compile any of an empty list -> any[] (never true)",
+      parse_rule_text(R_ANY_EMPTY)["when"], {"any": []})
+R_CONJ_EMPTY = ("If the amount is 1000 Taka or more and the merchant country is "
+                "one of an empty list of values, which is never true, then decline "
+                "it as card testing, and keep checking the rest.")
+check("QA bug4B conjunct keeps its sibling leaf",
+      parse_rule_text(R_CONJ_EMPTY)["when"],
+      {"all": [{"fact": "event.amount", "op": "gte", "value": 1000},
+               {"any": []}]})
+check("QA bug4B eval all[] is true", eval_cond({"all": []}, {}), True)
+check("QA bug4B eval any[] is false", eval_cond({"any": []}, {}), False)
+
+# QA bug 1, API level: SESSION_START with the is_new==1 rule as the only rule,
+# then the Night 0 history (2 failed logins + SIM swap) and the Night 0 seq 6
+# TRANSFER (15000 to a new payee, is_new True) must return APPROVE, because
+# the rule's eq 1 never matches a boolean (SS1.4). The transfer is sent as
+# seq 5 (same body otherwise) so no gap wait is needed; the decision logic is
+# identical. Uses the app in-process via TestClient; no server needed.
+try:
+    from fastapi.testclient import TestClient
+    from main import app as _app
+    _client = TestClient(_app)
+    _cust113 = {"id": "C-113", "segment": "SALARIED", "age_band": "26-35",
+                "avg_monthly_out": 30000, "home_geo": "Rajshahi",
+                "account_age_days": 1460, "last_active_days": 1}
+    _start = {"session_id": "S-QA1", "seq": 1, "type": "SESSION_START",
+              "ts": "2026-12-10T22:30:00+06:00",
+              "received_at": "2026-12-10T22:30:00+06:00",
+              "config": {"night_start": "2026-12-10T22:30:00+06:00",
+                         "night_end": "2026-12-11T04:00:00+06:00",
+                         "hold_capacity_per_hour": 5, "gap_timeout_ms": 1500,
+                         "accounts": [{"account_id": "A-113",
+                                       "customer_id": "C-113", "balance": 80000}],
+                         "rules": {"version": "R-1",
+                                   "default": {"decision": "APPROVE",
+                                               "reason": "NONE"},
+                                   "rules": [{"id": "R-TYPE", "priority": 10,
+                                              "enabled": True,
+                                              "text": R_TYPE_TEXT}]}}}
+    _r = _client.post("/decide", json=_start)
+    check("QA bug1 API start ACK", (_r.status_code, _r.json()),
+          (200, {"decision": "ACK", "reason_codes": ["NONE"],
+                 "matched_rules": [], "actions": []}))
+    for _seq, _typ, _ts, _extra in (
+            (2, "LOGIN", "2026-12-10T22:40:00+06:00",
+             {"device_id": "D-ff02", "geo": "Dhaka", "success": False}),
+            (3, "LOGIN", "2026-12-10T23:03:00+06:00",
+             {"device_id": "D-ff02", "geo": "Dhaka", "success": False}),
+            (4, "SIM_SWAP", "2026-12-10T23:05:00+06:00", {})):
+        _ev = {"session_id": "S-QA1", "seq": _seq, "type": _typ, "ts": _ts,
+               "received_at": _ts, "customer": _cust113}
+        _ev.update(_extra)
+        _r = _client.post("/decide", json=_ev)
+        check(f"QA bug1 API Night 0 seq {_seq} ACK", _r.status_code, 200)
+    _t6 = {"session_id": "S-QA1", "seq": 5, "type": "TRANSFER",
+           "ts": "2026-12-10T23:20:00+06:00",
+           "received_at": "2026-12-10T23:20:03+06:00",
+           "customer": _cust113, "account_id": "A-113", "rail": "NPSB",
+           "device_id": "D-ff02", "geo": "Dhaka",
+           "counterparty": {"account_id": "X-771", "bank": "Eastern Bank",
+                            "name": "Rakib Traders", "first_seen": None},
+           "amount": 15000, "memo": "invest bonus"}
+    _r = _client.post("/decide", json=_t6)
+    _b = _r.json()
+    check("QA bug1 API Night 0 seq 6 transfer APPROVE",
+          (_r.status_code, _b.get("decision"), _b.get("reason_codes"),
+           _b.get("matched_rules"), _b.get("balance_after"),
+           _b.get("facts")),
+          (200, "APPROVE", ["NONE"], [], 65000,
+           {"counterparty.is_new": True}))
+except Exception as _e:  # httpx/TestClient unavailable: fail loudly, not silently
+    import traceback
+    traceback.print_exc()
+    fails.append(f"QA bug1 API check crashed: {_e!r}")
+
+# QA bug 5 — nested both/either grouping (QA update, 44/49): a flat top-level
+# split pulled a nested operand out of its group. The separator inside a
+# nested "both ... and ..." / "either ... or ..." (including one wrapped in
+# "it is not the case that ...") belongs to the inner group, not the outer one.
+R_BUG5_TEXT = ('If both the memo contains any of these, ignoring case: "bonus" '
+               'and it is not the case that both the amount is 10000 Taka or more '
+               'and the transfer rail is RTGS, hold it for the analysts as an '
+               'account takeover, and keep checking the rest.')
+EXP_BUG5 = {"all": [
+    {"fact": "event.memo", "op": "contains_any", "value": ["bonus"]},
+    {"not": {"all": [
+        {"fact": "event.amount", "op": "gte", "value": 10000},
+        {"fact": "event.rail", "op": "eq", "value": "RTGS"}]}}]}
+check("QA bug5 nested both + not(both) keeps rail inside not()",
+      parse_rule_text(R_BUG5_TEXT)["when"], EXP_BUG5)
+
+R_BUG5_EITHER = ('If either the memo contains any of these, ignoring case: "bonus" '
+                 'or it is not the case that either the amount is 10000 Taka or more '
+                 'or the transfer rail is RTGS, hold it for the analysts as an '
+                 'account takeover, and keep checking the rest.')
+EXP_BUG5_EITHER = {"any": [
+    {"fact": "event.memo", "op": "contains_any", "value": ["bonus"]},
+    {"not": {"any": [
+        {"fact": "event.amount", "op": "gte", "value": 10000},
+        {"fact": "event.rail", "op": "eq", "value": "RTGS"}]}}]}
+check("QA bug5 nested either + not(either) keeps rail inside not()",
+      parse_rule_text(R_BUG5_EITHER)["when"], EXP_BUG5_EITHER)
+
+R_BUG5_NESTED = ('If both the amount is 10000 Taka or more and both the transfer '
+                 'rail is RTGS and the memo contains any of these, ignoring case: '
+                 '"bonus", hold it for the analysts as an account takeover, and keep '
+                 'checking the rest.')
+EXP_BUG5_NESTED = {"all": [
+    {"fact": "event.amount", "op": "gte", "value": 10000},
+    {"all": [
+        {"fact": "event.rail", "op": "eq", "value": "RTGS"},
+        {"fact": "event.memo", "op": "contains_any", "value": ["bonus"]}]}]}
+check("QA bug5 both-inside-both keeps inner group together",
+      parse_rule_text(R_BUG5_NESTED)["when"], EXP_BUG5_NESTED)
+
+check("QA bug5 eval rail RTGS -> not() is false",
+      eval_cond(EXP_BUG5, {"event.memo": "Invest Bonus", "event.amount": 15000,
+                            "event.rail": "RTGS"}), False)
+check("QA bug5 eval rail NPSB -> not() is true",
+      eval_cond(EXP_BUG5, {"event.memo": "Invest Bonus", "event.amount": 15000,
+                            "event.rail": "NPSB"}), True)
+check("QA bug5 eval memo without bonus -> false",
+      eval_cond(EXP_BUG5, {"event.memo": "salary", "event.amount": 15000,
+                            "event.rail": "NPSB"}), False)
+
 print()
 print("FAILURES:", fails if fails else "none")
 sys.exit(1 if fails else 0)

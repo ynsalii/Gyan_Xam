@@ -737,6 +737,15 @@ def _parse_value(s: str, quotes):
     s = s.strip().strip(",.;: ")
     if not s:
         return _UNPARSED
+    # Rule Language SS1.7 Types: a value whose type differs from what the fact
+    # holds is named, e.g. "the number 1" (an integer, not a boolean) or
+    # 'the string "7000"' (a string, not a number).
+    m = re.match(r"the number (-?\d+)\b", s)
+    if m:
+        try:
+            return int(m.group(1))
+        except ValueError:
+            pass
     m = _QPH.search(s)
     if m:
         return _qval(quotes, m.group(1))
@@ -778,7 +787,7 @@ def _parse_list(s: str, quotes):
 
 
 _FILLER_WORDS = re.compile(
-    r"\b(taka|minutes|minute|hours|hour|days|day|ago|times|time)\b", re.I)
+    r"\b(taka|minutes|minute|hours|hour|days|day|ago|times|time|percent|per cent)\b", re.I)
 
 
 def _strip_filler(s: str) -> str:
@@ -787,7 +796,7 @@ def _strip_filler(s: str) -> str:
 
 def _extract_cmp(s: str, quotes):
     """Find (op, value) in a leaf fragment. Returns None when not found."""
-    if re.search(r"is missing or null", s):
+    if re.search(r"is missing(?: or null)?\b", s):
         return ("is_missing", None)
     m = re.search(r"contains any of these, ignoring case:\s*(.+)$", s, re.S)
     if m:
@@ -831,6 +840,12 @@ def _extract_cmp(s: str, quotes):
         v = _parse_value(m.group(1), quotes)
         if v is not _UNPARSED:
             return ("neq", v)
+    # Rule Language SS1.7 Types: an explicitly typed value ("equals the number
+    # 1") must keep its named type. Check it before the generic "is/equals"
+    # branch, whose first match would otherwise swallow the value word.
+    m = re.search(r"\bequals?\s+the number\s+(-?\d+)", c)
+    if m:
+        return ("eq", int(m.group(1)))
     m = re.search(r"\b(?:is|equals?|equal to)\s+(.+)$", c, re.S)
     if m:
         v = _parse_value(m.group(1), quotes)
@@ -889,6 +904,71 @@ def _split_all_top(s: str, sep: str):
     return parts
 
 
+def _group_scan(s: str, sep: str):
+    """Yield start indices of `sep` at paren depth 0 that are NOT inside a
+    nested spoken group.
+
+    The rule language nests groups in words, not parens ("both ... and ...",
+    "either ... or ...", "it is not the case that ..."), so a flat top-level
+    split pulls a nested operand out of its group — e.g. in "both A and it is
+    not the case that both B and C", the " and " between B and C belongs to
+    the inner both-group, not the outer one. Each "both"/"either" opener owns
+    exactly one separator: the scanner owes one separator per open group and
+    spends it on the next separator instead of splitting. "both of those"
+    (filler) is not an opener. Paren depth and the "or more"/"or less"
+    boundary rule mirror _top_scan.
+    """
+    depth = 0
+    debt = 0
+    i = 0
+    n = len(sep)
+    while i <= len(s) - n:
+        ch = s[i]
+        if ch == "(":
+            depth += 1
+            i += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+            i += 1
+        elif depth == 0 and (s.startswith("both ", i) or s.startswith("either ", i)):
+            word = "both " if s.startswith("both ", i) else "either "
+            after = s[i + len(word):i + len(word) + 3]
+            if after.startswith("of "):
+                i += 1
+            elif i == 0 or s[i - 1] in " (,;":
+                debt += 1
+                i += len(word)
+            else:
+                i += 1
+        elif depth == 0 and s[i:i + n] == sep:
+            if sep == " or ":
+                after = s[i + n:i + n + 5]
+                if after.startswith("more") or after.startswith("less"):
+                    i += n
+                    continue
+            if debt > 0:
+                debt -= 1
+            else:
+                yield i
+            i += n
+        else:
+            i += 1
+
+
+def _has_grouped(s: str, sep: str) -> bool:
+    return next(_group_scan(s, sep), None) is not None
+
+
+def _split_all_grouped(s: str, sep: str):
+    parts = []
+    last = 0
+    for idx in _group_scan(s, sep):
+        parts.append(s[last:idx])
+        last = idx + len(sep)
+    parts.append(s[last:])
+    return parts
+
+
 def _clean_cond(s: str) -> str:
     s = s.strip()
     s = re.sub(r"\s+", " ", s)
@@ -935,9 +1015,9 @@ def _split_list(s: str):
         parts.append(s[last:])
         items = parts
     elif _has_top(s, " and "):
-        items = _split_all_top(s, " and ")
+        items = _split_all_grouped(s, " and ")
     elif _has_top(s, " or "):
-        items = _split_all_top(s, " or ")
+        items = _split_all_grouped(s, " or ")
     else:
         items = [s]
     out = []
@@ -958,19 +1038,34 @@ def parse_cond(s: str, quotes) -> dict:
     if m:
         return {"not": parse_cond(m.group(1), quotes)}
     s = _strip_filler_prefix(s)
+    # Rule Language SS1.7 Lists: an empty list is a constant, not a leaf to
+    # parse. "one of an empty list..." is never true, "all of an empty list..."
+    # is always true (and "any of an empty list..." is never true, by the same
+    # rule as "one of"). Catch it here, before any group/split handling and
+    # before parse_leaf, so _extract_cmp's "is one of" branch can never swallow
+    # it into a bogus value list. The _has_top guards keep a conjunct such as
+    # "A and one of an empty list..." intact: the split runs first and the
+    # catch fires on the part when it recurses.
+    if not _has_top(s, " and ") and not _has_top(s, " or "):
+        if re.search(r"\bone of an empty list\b", s):
+            return {"any": []}
+        if re.search(r"\bany of an empty list\b", s):
+            return {"any": []}
+        if re.search(r"\ball of an empty list\b", s):
+            return {"all": []}
     if s.startswith("both "):
-        parts = _split_all_top(s[5:], " and ")
+        parts = _split_all_grouped(s[5:], " and ")
         if len(parts) >= 2:
             return {"all": [parse_cond(p, quotes) for p in parts]}
     if s.startswith("either "):
-        parts = _split_all_top(s[7:], " or ")
+        parts = _split_all_grouped(s[7:], " or ")
         if len(parts) >= 2:
             return {"any": [parse_cond(p, quotes) for p in parts]}
     m = re.search(r"\beither\s+", s)
     if m:
         before = s[:m.start()].strip(" ,")
         if before in ("", "on top of both of those", "on top of that"):
-            parts = _split_all_top(s[m.end():], " or ")
+            parts = _split_all_grouped(s[m.end():], " or ")
             if len(parts) >= 2:
                 return {"any": [parse_cond(p, quotes) for p in parts]}
     m = re.match(r"(all of these|any one of these|any of these)(?: come together)?\s*:\s*(.+)$", s, re.S)
@@ -988,19 +1083,30 @@ def parse_cond(s: str, quotes) -> dict:
         if not items:
             raise CompileError("empty group")
         return {"all": [parse_cond(it, quotes) for it in items]}
-    # plain top-level splits; if a part fails to parse, fall through to leaf
+    # plain top-level splits; if a part fails to parse, fall through to leaf.
+    # Group-aware: a separator inside a nested "both/either" group must not
+    # split the outer level. The len guard also matters now: when every
+    # separator is inner, the grouped split yields one part and recursing on
+    # it would loop — fall through instead (the group branches above already
+    # handled a string that is one whole group).
     if _has_top(s, " and "):
-        parts = _split_all_top(s, " and ")
-        try:
-            return {"all": [parse_cond(p, quotes) for p in parts]}
-        except CompileError:
-            pass
+        parts = _split_all_grouped(s, " and ")
+        if len(parts) >= 2:
+            try:
+                return {"all": [parse_cond(p, quotes) for p in parts]}
+            except CompileError:
+                pass
+    # "is missing or null" is one operator phrase (Rule Language SS1.7), not a
+    # logical "or": never split it, send the whole leaf to parse_leaf.
+    if re.search(r"is missing or null", s):
+        return parse_leaf(s, quotes)
     if _has_top(s, " or "):
-        parts = _split_all_top(s, " or ")
-        try:
-            return {"any": [parse_cond(p, quotes) for p in parts]}
-        except CompileError:
-            pass
+        parts = _split_all_grouped(s, " or ")
+        if len(parts) >= 2:
+            try:
+                return {"any": [parse_cond(p, quotes) for p in parts]}
+            except CompileError:
+                pass
     return parse_leaf(s, quotes)
 
 
@@ -1008,12 +1114,22 @@ def parse_cond(s: str, quotes) -> dict:
 
 def _leaf_specific(s: str, quotes):
     if re.search(r"never paid (?:this|that|the) payee|payee (?:they have|this customer has) never paid|never-paid payee|payee is new|transfer to a new payee", s):
+        # Rule Language SS1.7 Types: an explicitly typed value ("equals the
+        # number 1") keeps its type; the bare phrase means is_new is true.
+        if re.search(r"the (?:number|string)\b|is not equal to|is something other than", s):
+            cmpv = _extract_cmp(s, quotes)
+            if cmpv:
+                return {"fact": "counterparty.is_new", "op": cmpv[0], "value": cmpv[1]}
         return {"fact": "counterparty.is_new", "op": "eq", "value": True}
     if re.search(r"payee (?:they have|this customer has) (?:already )?paid before|have paid (?:this|the) payee before", s):
         return {"fact": "counterparty.is_new", "op": "eq", "value": False}
     if re.search(r"confirmed (?:as )?a fraudster|confirmed fraud", s):
+        if re.search(r"the (?:number|string)\b|is not equal to|is something other than", s):
+            cmpv = _extract_cmp(s, quotes)
+            if cmpv:
+                return {"fact": "counterparty.confirmed_fraud", "op": cmpv[0], "value": cmpv[1]}
         return {"fact": "counterparty.confirmed_fraud", "op": "eq", "value": True}
-    if re.search(r"geo is .*home|made .* (?:in|at) (?:the customer'?s )?home|in (?:their|the customer'?s) home (?:city|district|geo)", s):
+    if re.search(r"geo is .*home|made .* (?:in|at|from) (?:the customer'?s )?home|(?:is )?from (?:the customer'?s )?home (?:city|district|geo)|in (?:their|the customer'?s) home (?:city|district|geo)", s):
         val = False if re.search(r"\bnot\b", s) else True
         return {"fact": "txn.geo_is_home", "op": "eq", "value": val}
     for pat, fact in [
@@ -1075,7 +1191,7 @@ def _leaf_specific(s: str, quotes):
         cmpv = _extract_cmp(s, quotes)
         if cmpv:
             return {"fact": "counterparty.mins_since_beneficiary_add", "op": cmpv[0], "value": cmpv[1]}
-    if re.search(r"percentage of|percent of", s) and "monthly" in s:
+    if re.search(r"percent", s) and "monthly" in s:
         cmpv = _extract_cmp(s, quotes)
         if cmpv:
             return {"fact": "txn.amount_pct_of_monthly_avg", "op": cmpv[0], "value": cmpv[1]}
@@ -1280,6 +1396,17 @@ def _leaf_feature(s: str, quotes):
         agg = "last"
         if "memo" in s:
             field = "memo"
+            # "the memo of the latest transfer" reads f.last_memo; "the memo
+            # of the latest outgoing payment (transfer or MFS cash-out)" reads
+            # f.last_out_memo (Rule Language SS2). The bare "outgoing
+            # payments" wording above sets kinds to all money-out types, so
+            # narrow it here from the kinds the text actually names.
+            k = set()
+            if re.search(r"\btransfer\b", s):
+                k.add("TRANSFER")
+            if re.search(r"mfs cash-out|cash-out|cash out", s):
+                k.add("MFS_CASHOUT")
+            kinds = k if k else {"TRANSFER", "MFS_CASHOUT"}
         elif "method" in s:
             field = "method"
         elif "new device" in s:
@@ -1294,7 +1421,7 @@ def _leaf_feature(s: str, quotes):
         filt = "failed"
     if re.search(r"new payee|never paid", s):
         filt = "new_payee"
-    inc = bool(re.search(r"including this|counting this|this (?:one|event) (?:also )?counts", s))
+    inc = bool(re.search(r"including this|counting this|counting the current (?:one|event)|this (?:one|event) (?:also )?counts|the current (?:one|event) also counts", s))
     if agg in ("count", "sum", "max", "distinct") and window is None:
         return None
     if not kinds and agg != "last":
@@ -1325,7 +1452,8 @@ _GENERIC_FACTS = [
     (r"payee'?s name|payee name", "event.counterparty.name"),
     (r"payee'?s account|payee account", "event.counterparty.account_id"),
     (r"first seen", "event.counterparty.first_seen"),
-    (r"merchant categor", "event.merchant.category"),
+    (r"merchant(?:'s)? categor", "event.merchant.category"),
+    (r"merchant(?:'s)? countr", "event.merchant.country"),
     (r"merchant (?:is )?(?:in|from)", "event.merchant.country"),
     (r"\bmerchant\b", "event.merchant.id"),
     (r"entry mode", "event.entry_mode"),
