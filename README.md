@@ -33,6 +33,7 @@ curl localhost:8000/health
 
 Run **exactly one instance**, because all state is in memory.
 
+- **Fly.io:** `fly apps create <name>`, put that name in `fly.toml`, then `fly deploy --ha=false` (one machine, always on).
 - **Render:** New > Blueprint > this repository (`render.yaml`).
 - **Anything that runs Docker:** `docker build -t night-watch . && docker run -p 8000:8000 night-watch`
 
