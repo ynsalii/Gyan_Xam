@@ -1,0 +1,424 @@
+{
+  "info": {
+    "name": "Night Watch — Byte City Mission 01",
+    "_postman_id": "a7b9f6e2-9c44-4d8a-8c3e-nightwatch01",
+    "description": "Postman v2.1 collection covering GET /health, Night 0 practice events, all 15 event types, and key 400/409 error cases.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Health Check",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Status is 200', function () { pm.response.to.have.status(200); });",
+              "pm.test('Body is {status: ok}', function () { pm.expect(pm.response.json()).to.eql({ status: 'ok' }); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{base_url}}/health",
+          "host": ["{{base_url}}"],
+          "path": ["health"]
+        }
+      }
+    },
+    {
+      "name": "Night 0 Practice Flow (S-014)",
+      "item": [
+        {
+          "name": "1. SESSION_START (seq 1)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-014\",\n  \"seq\": 1,\n  \"received_at\": \"2026-12-10T22:30:00+06:00\",\n  \"ts\": \"2026-12-10T22:30:00+06:00\",\n  \"type\": \"SESSION_START\",\n  \"config\": {\n    \"night_start\": \"2026-12-10T22:30:00+06:00\",\n    \"night_end\": \"2026-12-11T04:00:00+06:00\",\n    \"hold_capacity_per_hour\": 5,\n    \"gap_timeout_ms\": 1500,\n    \"accounts\": [\n      {\n        \"account_id\": \"A-113\",\n        \"customer_id\": \"C-113\",\n        \"balance\": 80000\n      }\n    ],\n    \"rules\": {\n      \"version\": \"R-1\",\n      \"default\": { \"decision\": \"APPROVE\", \"reason\": \"NONE\" },\n      \"rules\": [\n        {\n          \"id\": \"R-ATO-02\",\n          \"priority\": 10,\n          \"enabled\": true,\n          \"text\": \"If the customer's SIM was swapped 60 minutes ago or less, and it's a transfer to a payee they have never paid before, and on top of both of those either the amount is 50000 Taka or more or the account has already sent 1 or more outgoing payments (transfers, MFS cash-outs, card payments or bill payments) in the 10 minutes before this one, then decline it as an account takeover, freeze the account, and don't check any further rules.\"\n        }\n      ]\n    }\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "2. LOGIN Failed (seq 2)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-014\",\n  \"seq\": 2,\n  \"received_at\": \"2026-12-10T22:40:02+06:00\",\n  \"ts\": \"2026-12-10T22:40:00+06:00\",\n  \"type\": \"LOGIN\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"success\": false\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "3. LOGIN Failed (seq 3)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-014\",\n  \"seq\": 3,\n  \"received_at\": \"2026-12-10T23:06:10+06:00\",\n  \"ts\": \"2026-12-10T23:03:00+06:00\",\n  \"type\": \"LOGIN\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"success\": false\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "4. SIM_SWAP (seq 4)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-014\",\n  \"seq\": 4,\n  \"received_at\": \"2026-12-10T23:05:04+06:00\",\n  \"ts\": \"2026-12-10T23:05:00+06:00\",\n  \"type\": \"SIM_SWAP\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "5. RULES_UPDATE (seq 5)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-014\",\n  \"seq\": 5,\n  \"received_at\": \"2026-12-10T23:10:00+06:00\",\n  \"ts\": \"2026-12-10T23:10:00+06:00\",\n  \"type\": \"RULES_UPDATE\",\n  \"rules\": {\n    \"version\": \"R-2\",\n    \"default\": { \"decision\": \"APPROVE\", \"reason\": \"NONE\" },\n    \"rules\": [\n      {\n        \"id\": \"R-ATO-02\",\n        \"priority\": 10,\n        \"enabled\": true,\n        \"text\": \"Decline it as an account takeover and freeze the account when three things come together: the customer's latest SIM swap was 60 minutes ago or less, it's a transfer to a payee this customer has never paid before, and either the amount is at least 50000 Taka or this account already made at least 1 outgoing payment (a transfer, MFS cash-out, card payment or bill payment) in the 10 minutes before this one. Once that matches, don't check any further rules.\"\n      },\n      {\n        \"id\": \"R-ATO-03\",\n        \"priority\": 20,\n        \"enabled\": true,\n        \"text\": \"If the customer has failed to log in 2 or more times in the 45 minutes before this event, and their SIM was swapped 60 minutes ago or less, hold it for the analysts as an account takeover, and keep checking the rest.\"\n      }\n    ]\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "6. TRANSFER (seq 6 -> HOLD)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-014\",\n  \"seq\": 6,\n  \"received_at\": \"2026-12-10T23:20:03+06:00\",\n  \"ts\": \"2026-12-10T23:20:00+06:00\",\n  \"type\": \"TRANSFER\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"account_id\": \"A-113\",\n  \"rail\": \"NPSB\",\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"counterparty\": {\n    \"account_id\": \"X-771\",\n    \"bank\": \"Eastern Bank\",\n    \"name\": \"Rakib Traders\",\n    \"first_seen\": null\n  },\n  \"amount\": 15000,\n  \"memo\": \"invest bonus\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "7. SESSION_END (seq 7)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-014\",\n  \"seq\": 7,\n  \"received_at\": \"2026-12-10T23:30:00+06:00\",\n  \"ts\": \"2026-12-10T23:30:00+06:00\",\n  \"type\": \"SESSION_END\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Other Event Types (Session S-DEMO)",
+      "item": [
+        {
+          "name": "SESSION_START (S-DEMO)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 1,\n  \"ts\": \"2026-12-10T22:00:00+06:00\",\n  \"received_at\": \"2026-12-10T22:00:00+06:00\",\n  \"type\": \"SESSION_START\",\n  \"config\": {\n    \"night_start\": \"2026-12-10T22:00:00+06:00\",\n    \"night_end\": \"2026-12-11T04:00:00+06:00\",\n    \"hold_capacity_per_hour\": 5,\n    \"gap_timeout_ms\": 1500,\n    \"accounts\": [\n      { \"account_id\": \"A-100\", \"customer_id\": \"C-100\", \"balance\": 50000 }\n    ],\n    \"rules\": {\n      \"version\": \"R-DEMO\",\n      \"default\": { \"decision\": \"APPROVE\", \"reason\": \"NONE\" },\n      \"rules\": []\n    }\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "SALARY_CREDIT",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 2,\n  \"ts\": \"2026-12-10T22:01:00+06:00\",\n  \"received_at\": \"2026-12-10T22:01:00+06:00\",\n  \"type\": \"SALARY_CREDIT\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 20000,\n  \"source\": \"Byte Tech Ltd\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "REMITTANCE_IN",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 3,\n  \"ts\": \"2026-12-10T22:02:00+06:00\",\n  \"received_at\": \"2026-12-10T22:02:00+06:00\",\n  \"type\": \"REMITTANCE_IN\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 10000,\n  \"source_country\": \"MY\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "MFS_CASHOUT",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 4,\n  \"ts\": \"2026-12-10T22:03:00+06:00\",\n  \"received_at\": \"2026-12-10T22:03:00+06:00\",\n  \"type\": \"MFS_CASHOUT\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 2000,\n  \"agent_id\": \"AG-101\",\n  \"geo\": \"Dhaka\",\n  \"memo\": \"cash\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "CARD_TXN",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 5,\n  \"ts\": \"2026-12-10T22:04:00+06:00\",\n  \"received_at\": \"2026-12-10T22:04:00+06:00\",\n  \"type\": \"CARD_TXN\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 1500,\n  \"card_id\": \"CARD-9\",\n  \"merchant\": { \"id\": \"M-1\", \"category\": \"GROCERY\", \"country\": \"BD\" },\n  \"entry_mode\": \"POS\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "BILL_PAY",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 6,\n  \"ts\": \"2026-12-10T22:05:00+06:00\",\n  \"received_at\": \"2026-12-10T22:05:00+06:00\",\n  \"type\": \"BILL_PAY\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 800,\n  \"biller_category\": \"ELECTRICITY\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "DEVICE_CHANGE",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 7,\n  \"ts\": \"2026-12-10T22:06:00+06:00\",\n  \"received_at\": \"2026-12-10T22:06:00+06:00\",\n  \"type\": \"DEVICE_CHANGE\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"old_device_id\": \"D-1\",\n  \"new_device_id\": \"D-2\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "PASSWORD_RESET",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 8,\n  \"ts\": \"2026-12-10T22:07:00+06:00\",\n  \"received_at\": \"2026-12-10T22:07:00+06:00\",\n  \"type\": \"PASSWORD_RESET\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"device_id\": \"D-2\",\n  \"method\": \"SMS_OTP\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "BENEFICIARY_ADD",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 9,\n  \"ts\": \"2026-12-10T22:08:00+06:00\",\n  \"received_at\": \"2026-12-10T22:08:00+06:00\",\n  \"type\": \"BENEFICIARY_ADD\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"beneficiary\": { \"account_id\": \"X-500\", \"bank\": \"BRAC Bank\", \"name\": \"Friend\" }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "ANALYST_VERDICT",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 10,\n  \"ts\": \"2026-12-10T22:09:00+06:00\",\n  \"received_at\": \"2026-12-10T22:09:00+06:00\",\n  \"type\": \"ANALYST_VERDICT\",\n  \"ref_seq\": 4,\n  \"verdict\": \"LEGIT\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Error Cases (400 / 409)",
+      "item": [
+        {
+          "name": "400 MALFORMED_JSON",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{not-valid-json"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "400 MISSING_FIELD",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-014\",\n  \"seq\": 99,\n  \"type\": \"LOGIN\",\n  \"ts\": \"2026-12-10T23:31:00+06:00\",\n  \"received_at\": \"2026-12-10T23:31:00+06:00\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "400 INVALID_FIELD (amount <= 0)",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 99,\n  \"ts\": \"2026-12-10T22:10:00+06:00\",\n  \"received_at\": \"2026-12-10T22:10:00+06:00\",\n  \"type\": \"BILL_PAY\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 0,\n  \"biller_category\": \"ELECTRICITY\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "400 UNKNOWN_TYPE",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 99,\n  \"ts\": \"2026-12-10T22:10:00+06:00\",\n  \"received_at\": \"2026-12-10T22:10:00+06:00\",\n  \"type\": \"UNKNOWN_EVENT\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "400 UNKNOWN_SESSION",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-NEVER-STARTED\",\n  \"seq\": 1,\n  \"ts\": \"2026-12-10T22:10:00+06:00\",\n  \"received_at\": \"2026-12-10T22:10:00+06:00\",\n  \"type\": \"SESSION_END\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        },
+        {
+          "name": "400 UNKNOWN_ACCOUNT",
+          "request": {
+            "method": "POST",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 99,\n  \"ts\": \"2026-12-10T22:10:00+06:00\",\n  \"received_at\": \"2026-12-10T22:10:00+06:00\",\n  \"type\": \"BILL_PAY\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-UNKNOWN\",\n  \"amount\": 100,\n  \"biller_category\": \"ELECTRICITY\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/decide",
+              "host": ["{{base_url}}"],
+              "path": ["decide"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
