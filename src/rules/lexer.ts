@@ -99,6 +99,10 @@ export class Lexer {
     sub(/\b(?:and )?on top of (?:(?:both|all|either|any) (?:of )?)?(?:those|that|this|these|it|them)\b,?/g, (m) => (m.startsWith('and') ? 'and ' : ''));
     sub(/\bin addition(?: to (?:(?:both|all) (?:of )?)?(?:those|that|this|these))?,?|\bat the same time,?|\bfurthermore,?|\badditionally,?|\bbesides(?: that)?,/g, () => '');
     sub(/\(?,?\s*\b(?:with )?both ends (?:of (?:the|that) window )?(?:are |being )?(?:included|count(?:ed|ing)?)\)?/g, () => '');
+    // contains_any always ignores case, so the remark can go, wherever it stands.
+    sub(/\s*[,(]?\s*\b(?:ignoring|regardless of|whatever the|no matter the)(?: upper(?: and|\/| or) lower)?(?: the)?(?: letter)? case\b\)?/g, () => '');
+    // "any of these appears in the memo: ..." is "the memo contains any of these: ..."
+    sub(/\b(?:any|any one|at least one|one) of (?:these|the following)(?: \w+)? (?:(?:is|are) (?:found |present )?|appears? |occurs? |shows? up )(?:in|inside|within) ((?:the|that|its|their) [^:\u27e6]{3,80}?)\s*:/g, (_m, where) => `${where} contains any of these:`);
     sub(/\bat least 1 of\b|\b1 or more of\b|\bany 1 of\b/g, () => 'at least one of');
     sub(/\b(city|town|place) or (?:district|city|area)\b/g, (_m, w) => w);
     sub(/\bas well as\b|\btogether with\b|\balong with\b|\bplus\b/g, () => 'and');
@@ -109,7 +113,7 @@ export class Lexer {
     const end = '\\)?(?:\\s*,(?=\\s*(?:is|are|was|were|has|have|had|adds?|totals?|comes?|amounts?|equals?|reach\\w*|sums?)\\b))?';
     sub(new RegExp(`\\s*,?\\s*\\(?(?:and |but )?(?:(?:not|without) (?:counting|including|count)|excluding|leaving out|leaving aside|leaving|ignoring|apart from|aside from|other than|does not include|not) ${THIS}(?: itself| out| aside)?${end}`, 'g'), cur(false));
     sub(new RegExp(`\\s*,?\\s*\\(?(?:and |but |with |where )?${THIS_ONE}(?: itself)? (?:(?:does|do|is|should) not|doesn't|isn't|not|left out|excluded)(?: be)?(?: counted| count| included| counting)?${end}`, 'g'), cur(false));
-    sub(new RegExp(`\\s*,?\\s*\\(?(?:and |but )?(?:also |even )?(?:counting|including|inclusive of|together with|and including) ${THIS}(?: itself)?(?: too| as well)?${end}`, 'g'), cur(true));
+    sub(new RegExp(`\\s*,?\\s*\\(?(?:and |but )?(?:also |even )?(?:counting|including|adding|inclusive of|together with|and including) ${THIS}(?: itself)?(?: too| as well)?${end}`, 'g'), cur(true));
     sub(new RegExp(`\\s*,?\\s*\\(?(?:and |but |with |where )?${THIS_ONE}(?: itself)? (?:(?:also |is |being |is also )*(?:counts|counted|included|counting))(?: too| as well| if it qualifies)*${end}`, 'g'), cur(true));
 
     // Time windows: "in the 45 minutes before this event".
@@ -130,7 +134,7 @@ export class Lexer {
 
     // Single values.
     for (const [re, enumOf, value] of ENUMS) sub(re, () => ` ${this.add({ t: 'value', value, enumOf })} `);
-    sub(new RegExp(`\\bthe (?:exact )?(?:string|text|word|value|boolean|name|category)(?: value)? (${A}|true|false|null)`, 'g'), (_m, v) => v);
+    sub(new RegExp(`\\bthe (?:exact )?(?:string|text|word|value|boolean)(?: value)? (${A}|true|false|null)`, 'g'), (_m, v) => v);
     sub(/\bthe (?:whole |plain )?number (-?\d+)\b/g, (_m, n) => ` ${this.add({ t: 'value', value: Number(n) })} `);
     sub(/\b(?:the (?:boolean|value) )?(true|false)\b(?! that)(?!\s*:)/g, (_m, b) => ` ${this.add({ t: 'value', value: b === 'true' })} `);
 
@@ -162,7 +166,7 @@ export class Lexer {
       const { value, enumOf } = this.values(masked);
       return op(o, value, { enumOf });
     };
-    sub(new RegExp(`${CONTAINS}${THESE}${IGNORING}\\s*:?\\s*${LIST}${IGNORING}`, 'g'), listOp('contains_any'));
+    sub(new RegExp(`${CONTAINS}${THESE}(?: (?:in|inside) it)?${IGNORING}\\s*:?\\s*${LIST}${IGNORING}`, 'g'), listOp('contains_any'));
     sub(new RegExp(`\\b(?:contains?|containing)(?: the)?(?: words?| text)?${IGNORING}\\s*:?\\s*${LIST}${IGNORING}`, 'g'), listOp('contains_any'));
     sub(new RegExp(`${BE}\\b(?:none of|not (?:any |one )?(?:one )?of|not in)${THESE}\\s*:?\\s*${LIST}`, 'g'), listOp('not_in'));
     sub(new RegExp(`${BE}\\b(?:any one of|one of|any of|either of|in the list)${THESE}\\s*:?\\s*${LIST}`, 'g'), listOp('in'));
@@ -181,8 +185,21 @@ export class Lexer {
     sub(new RegExp(`${BE2}(?:\\bno more than|\\bat most|\\bnot more than|\\bless than or equal to)\\s+${N}${UNIT}${AGO}`, 'g'), cmp('lte'));
     sub(new RegExp(`${BE2}(?:\\bmore than|\\bgreater than|\\blarger than|\\bhigher than)\\s+${N}${UNIT}${AGO}`, 'g'), cmp('gt'));
     sub(new RegExp(`${BE2}(?:\\bless than|\\bfewer than|\\bsmaller than|\\blower than)\\s+${N}${UNIT}${AGO}`, 'g'), cmp('lt'));
+    // Without a unit, only a clock hour is "later" or "earlier".
+    sub(new RegExp(`(?<![\\w-])${N}\\s+or\\s+(later|earlier)\\b`, 'g'), (_m, n, w) => op(w === 'later' ? 'gte' : 'lte', Number(n), { unit: 'hour' }));
     sub(new RegExp(`${BE2}(?<![\\w-])${N}${UNIT}${AGO}\\s+or\\s+(?:more|later|older|longer|higher|greater)\\b`, 'g'), cmp('gte'));
     sub(new RegExp(`${BE2}(?<![\\w-])${N}${UNIT}${AGO}\\s+or\\s+(?:less|fewer|earlier|lower|smaller)\\b`, 'g'), cmp('lte'));
+    // "more than the string "7000"": the type is wrong on purpose, and the operator must stay.
+    const typed = (o: Operator) => (m: string, ref: string) => {
+      const a = this.atomsIn(ref)[0]!;
+      return a.t === 'value' && !a.enumOf ? op(o, a.value) : m;
+    };
+    sub(new RegExp(`${BE2}\\bat least\\s+(${A})`, 'g'), typed('gte'));
+    sub(new RegExp(`${BE2}\\b(?:no more than|at most)\\s+(${A})`, 'g'), typed('lte'));
+    sub(new RegExp(`${BE2}\\bmore than\\s+(${A})`, 'g'), typed('gt'));
+    sub(new RegExp(`${BE2}\\bless than\\s+(${A})`, 'g'), typed('lt'));
+    sub(new RegExp(`${BE2}(${A})\\s+or\\s+more\\b`, 'g'), typed('gte'));
+    sub(new RegExp(`${BE2}(${A})\\s+or\\s+less\\b`, 'g'), typed('lte'));
     // "2 failed logins or more"
     const wordy = (o: Operator) => (_m: string, n: string, words: string) => `${op(o, Number(n))}${words} `;
     sub(new RegExp(`(?<![\\w-])${N}((?: (?!and\\b|or\\b)[a-z-]+){1,5}) or more\\b`, 'g'), wordy('gte'));
