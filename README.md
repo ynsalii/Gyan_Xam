@@ -10,6 +10,13 @@ rules into exact rules, and answers every event in the same HTTP response. It ca
 | `GET /health` | `{"status":"ok"}` |
 | `POST /decide` | one event in, one decision out |
 
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `/` (`src`, `tests`, `docs`) | this TypeScript service |
+| `night-watch/` | a separate Python implementation by a teammate, with its own README and deployment files |
+
 ## Run it
 
 Needs Node.js 20 or newer (built and tested on 24).
@@ -45,6 +52,6 @@ TypeScript, Node.js, [Fastify](https://fastify.dev) (HTTP), [Zod](https://zod.de
 ## AI tools used
 
 - **Claude Code** (Anthropic, Claude Opus 5.5) wrote this TypeScript service, its tests and its documents during the event.
-- The team's earlier Python prototype, in this repository's history, was written with **Muse** (Meta) and **Puku**.
-  It served as an independent implementation to compare answers with.
+- The Python implementation in `night-watch/` lists its own AI tools in [its README](night-watch/README.md).
+  An earlier version of it served as an independent implementation to compare answers with.
 - No AI model runs inside the service.
