@@ -817,24 +817,29 @@ def _extract_cmp(s: str, quotes):
         if v is not _UNPARSED:
             return ("neq", v)
     c = _strip_filler(s)
-    m = re.search(r"(-?\d+)\s+or more", c)
+    # A leaf can carry TWO numbers: an amount filter inside the feature
+    # description ("transfers ... of 10000 Taka or more") and the actual
+    # threshold at the end ("... is 2 or more"). The threshold is always
+    # the LAST comparison in the string, so take the last match in each
+    # numeric branch, not the first.
+    m = re.findall(r"(-?\d+)\s+or more", c)
     if m:
-        return ("gte", int(m.group(1)))
-    m = re.search(r"at least\s+(-?\d+)", c)
+        return ("gte", int(m[-1]))
+    m = re.findall(r"at least\s+(-?\d+)", c)
     if m:
-        return ("gte", int(m.group(1)))
-    m = re.search(r"(-?\d+)\s+or less", c)
+        return ("gte", int(m[-1]))
+    m = re.findall(r"(-?\d+)\s+or less", c)
     if m:
-        return ("lte", int(m.group(1)))
-    m = re.search(r"no more than\s+(-?\d+)", c)
+        return ("lte", int(m[-1]))
+    m = re.findall(r"no more than\s+(-?\d+)", c)
     if m:
-        return ("lte", int(m.group(1)))
-    m = re.search(r"more than\s+(-?\d+)", c)
+        return ("lte", int(m[-1]))
+    m = re.findall(r"more than\s+(-?\d+)", c)
     if m:
-        return ("gt", int(m.group(1)))
-    m = re.search(r"less than\s+(-?\d+)", c)
+        return ("gt", int(m[-1]))
+    m = re.findall(r"less than\s+(-?\d+)", c)
     if m:
-        return ("lt", int(m.group(1)))
+        return ("lt", int(m[-1]))
     m = re.search(r"\bis not\s+(.+)$", c, re.S)
     if m:
         v = _parse_value(m.group(1), quotes)
@@ -1030,10 +1035,44 @@ def _split_list(s: str):
     return out
 
 
+def _has_unknown(cond) -> bool:
+    # True when a compiled condition contains an __unknown__ leaf anywhere.
+    if isinstance(cond, dict):
+        if cond.get("fact") == "__unknown__":
+            return True
+        return any(_has_unknown(v) for v in cond.values())
+    if isinstance(cond, list):
+        return any(_has_unknown(v) for v in cond)
+    return False
+
+
+def _try_leaf(s: str, quotes):
+    # Try the whole string as one leaf; None when it is not a real leaf
+    # (raises, or still contains __unknown__). Used when an " or " split
+    # tore apart a multi-kind feature phrase (Rule Language SS2 writes
+    # features as "transfers or logins", "transfers or MFS cash-outs"):
+    # the split parts come back __unknown__, but the whole string parses
+    # as one feature. For a genuine disjunction this never fires, because
+    # its parts parse cleanly.
+    try:
+        leaf = parse_leaf(s, quotes)
+    except CompileError:
+        return None
+    if _has_unknown(leaf):
+        return None
+    return leaf
+
+
 def parse_cond(s: str, quotes) -> dict:
     s = _clean_cond(s)
     if not s:
         raise CompileError("empty condition")
+    # "is missing or null" is one operator phrase (Rule Language SS1.7), not
+    # a logical "or": collapse it so no " or " split below can ever tear it
+    # apart. _extract_cmp treats bare "is missing" as is_missing, so this is
+    # semantics-preserving ("A or memo is missing or null" used to collapse
+    # the whole condition into a single is_missing leaf).
+    s = s.replace("is missing or null", "is missing")
     m = re.match(r"it is not the case that\s+(.+)$", s, re.S)
     if m:
         return {"not": parse_cond(m.group(1), quotes)}
@@ -1053,6 +1092,8 @@ def parse_cond(s: str, quotes) -> dict:
             return {"any": []}
         if re.search(r"\ball of an empty list\b", s):
             return {"all": []}
+        if re.search(r"\bnone of an empty list\b", s):
+            return {"all": []}
     if s.startswith("both "):
         parts = _split_all_grouped(s[5:], " and ")
         if len(parts) >= 2:
@@ -1060,14 +1101,24 @@ def parse_cond(s: str, quotes) -> dict:
     if s.startswith("either "):
         parts = _split_all_grouped(s[7:], " or ")
         if len(parts) >= 2:
-            return {"any": [parse_cond(p, quotes) for p in parts]}
+            conds = [parse_cond(p, quotes) for p in parts]
+            if _has_unknown(conds):
+                leaf = _try_leaf(s, quotes)
+                if leaf is not None:
+                    return leaf
+            return {"any": conds}
     m = re.search(r"\beither\s+", s)
     if m:
         before = s[:m.start()].strip(" ,")
         if before in ("", "on top of both of those", "on top of that"):
             parts = _split_all_grouped(s[m.end():], " or ")
             if len(parts) >= 2:
-                return {"any": [parse_cond(p, quotes) for p in parts]}
+                conds = [parse_cond(p, quotes) for p in parts]
+                if _has_unknown(conds):
+                    leaf = _try_leaf(s, quotes)
+                    if leaf is not None:
+                        return leaf
+                return {"any": conds}
     m = re.match(r"(all of these|any one of these|any of these)(?: come together)?\s*:\s*(.+)$", s, re.S)
     if m:
         kind = "any" if m.group(1).startswith("any") else "all"
@@ -1096,15 +1147,16 @@ def parse_cond(s: str, quotes) -> dict:
                 return {"all": [parse_cond(p, quotes) for p in parts]}
             except CompileError:
                 pass
-    # "is missing or null" is one operator phrase (Rule Language SS1.7), not a
-    # logical "or": never split it, send the whole leaf to parse_leaf.
-    if re.search(r"is missing or null", s):
-        return parse_leaf(s, quotes)
     if _has_top(s, " or "):
         parts = _split_all_grouped(s, " or ")
         if len(parts) >= 2:
             try:
-                return {"any": [parse_cond(p, quotes) for p in parts]}
+                conds = [parse_cond(p, quotes) for p in parts]
+                if _has_unknown(conds):
+                    leaf = _try_leaf(s, quotes)
+                    if leaf is not None:
+                        return leaf
+                return {"any": conds}
             except CompileError:
                 pass
     return parse_leaf(s, quotes)
@@ -1226,7 +1278,7 @@ def _leaf_specific(s: str, quotes):
         return {"fact": "event.success", "op": "eq", "value": True}
     if re.search(r"\blog ?in failed\b|\blogin failed\b", s):
         return {"fact": "event.success", "op": "eq", "value": False}
-    m = re.search(r"it'?s a (transfer|login|sim swap|device change|password reset|beneficiary add|mfs cash-out|card payment|bill payment|salary credit|remittance|analyst verdict)\b", s)
+    m = re.search(r"(?:it'?s a|the event is a|this event is a) (transfer|login|sim swap|device change|password reset|beneficiary add|mfs cash-out|card payment|bill payment|salary credit|remittance|analyst verdict)\b", s)
     if m:
         tmap = {"transfer": "TRANSFER", "login": "LOGIN", "sim swap": "SIM_SWAP",
                 "device change": "DEVICE_CHANGE", "password reset": "PASSWORD_RESET",
@@ -1354,8 +1406,8 @@ def _map_feature(agg, kinds, key, window, filt, inc, field):
 
 
 def _leaf_feature(s: str, quotes):
-    m = (re.search(r"in the (\d+) minutes before this (?:one|event)", s)
-         or re.search(r"in the last (\d+) minutes", s))
+    m = (re.search(r"in the (\d+) minutes before this (?:one|event|transfer)", s)
+         or re.search(r"in the (?:last|past) (\d+) minutes", s))
     window = int(m.group(1)) if m else None
     kinds = set()
     if re.search(r"outgoing payments?", s):
@@ -1375,6 +1427,12 @@ def _leaf_feature(s: str, quotes):
         key = "device_id"
     elif re.search(r"same payee", s):
         key = "counterparty.account_id"
+    elif re.search(r"to this payee", s):
+        key = "counterparty.account_id"
+    elif re.search(r"to this account", s):
+        key = "account_id"
+    elif re.search(r"to this device|on this device", s):
+        key = "device_id"
     agg = "count"
     field = None
     filt = None
@@ -1392,7 +1450,10 @@ def _leaf_feature(s: str, quotes):
         agg = "sum"
     elif re.search(r"largest|biggest|maximum|highest", s):
         agg = "max"
-    elif re.search(r"latest|most recent|\blast\b", s):
+    elif re.search(r"latest|most recent|\blast\b", re.sub(r"in the last \d+ minutes", "", s)):
+        # NOTE: the window phrase itself contains "last" ("in the last 10
+        # minutes") — strip it before testing, or every plain count over a
+        # "last N minutes" window miscompiles as agg="last".
         agg = "last"
         if "memo" in s:
             field = "memo"
@@ -1421,7 +1482,7 @@ def _leaf_feature(s: str, quotes):
         filt = "failed"
     if re.search(r"new payee|never paid", s):
         filt = "new_payee"
-    inc = bool(re.search(r"including this|counting this|counting the current (?:one|event)|this (?:one|event) (?:also )?counts|the current (?:one|event) also counts", s))
+    inc = bool(re.search(r"including this|including the current (?:one|event)|counting this|counting the current (?:one|event)|this (?:one|event) (?:also )?counts|the current (?:one|event) (?:also )?counts", s))
     if agg in ("count", "sum", "max", "distinct") and window is None:
         return None
     if not kinds and agg != "last":
@@ -1768,8 +1829,10 @@ def _err(status, code):
 def _validate_ruleset(r):
     if not isinstance(r, dict):
         return _err(400, "INVALID_FIELD")
+    if r.get("version") is None:
+        return _err(400, "MISSING_FIELD")
     if not isinstance(r.get("version"), str):
-        return _err(400, "MISSING_FIELD") if "version" not in r else _err(400, "INVALID_FIELD")
+        return _err(400, "INVALID_FIELD")
     d = r.get("default")
     if d is None:
         return _err(400, "MISSING_FIELD")
@@ -1863,9 +1926,11 @@ def validate_event(p, session):
         cp = p["counterparty"]
         if not isinstance(cp, dict):
             return _err(400, "INVALID_FIELD")
-        for f in ("account_id", "bank", "name", "first_seen"):
-            if f not in cp:
+        for f in ("account_id", "bank", "name"):
+            if f not in cp or cp[f] is None:
                 return _err(400, "MISSING_FIELD")
+        if "first_seen" not in cp:
+            return _err(400, "MISSING_FIELD")
         if not isinstance(cp["account_id"], str) or not isinstance(cp["bank"], str) \
                 or not isinstance(cp["name"], str):
             return _err(400, "INVALID_FIELD")
@@ -1904,7 +1969,11 @@ def validate_event(p, session):
 
 
 def canon_hash(payload) -> str:
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    # received_at is transport metadata (Rule Language SS7.2: no rule and no
+    # pipeline step uses it), so a redelivery that only regenerates it must
+    # still replay the stored response, not 409 PAYLOAD_MISMATCH.
+    p = {k: v for k, v in payload.items() if k != "received_at"}
+    raw = json.dumps(p, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -1969,7 +2038,17 @@ class Session:
         return None
 
     def _drain(self):
-        while self.next_seq in self.buffer:
+        # Advance past seqs already given up (lost events): without this, a
+        # drain stalls at the first lost seq and the waited-for event can
+        # never be processed (it used to answer 500 INTERNAL, which the spec
+        # does not define at all). process() advances next_seq itself.
+        while True:
+            if self.next_seq in self.given_up:
+                self.given_up.discard(self.next_seq)
+                self.next_seq += 1
+                continue
+            if self.next_seq not in self.buffer:
+                return
             p = self.buffer.pop(self.next_seq)
             self.buffer_hash.pop(self.next_seq, None)
             self.process(p)
@@ -2147,10 +2226,17 @@ class Session:
                 if r["stop"]:
                     break
         if matched:
-            decision = matched[-1]["then"]["decision"]
+            # Organizer clarification (Discord, 2026-12-10 ~20:32): with
+            # several matched rules the engine takes the STRICTEST decision
+            # (DECLINE > HOLD > APPROVE), not the last matched rule's.
+            # reason_codes come only from matched rules whose decision IS
+            # the winning decision, not from every matched rule.
+            rank = {"APPROVE": 0, "HOLD": 1, "DECLINE": 2}
+            decision = max((r["then"]["decision"] for r in matched),
+                           key=lambda d: rank[d])
             reasons = []
             for r in matched:
-                if r["then"]["reason"] not in reasons:
+                if r["then"]["decision"] == decision and r["then"]["reason"] not in reasons:
                     reasons.append(r["then"]["reason"])
             matched_ids = [r["id"] for r in matched]
         else:

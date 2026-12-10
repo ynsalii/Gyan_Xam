@@ -282,6 +282,80 @@ check("QA bug5 eval memo without bonus -> false",
       eval_cond(EXP_BUG5, {"event.memo": "salary", "event.amount": 15000,
                             "event.rail": "NPSB"}), False)
 
+# --- Audit fixes (independent audit, 2026-12-10 ~20:20) ---
+# C2: "is missing or null" inside a bare "or" must not swallow the other disjunct.
+R_AUD_C2 = ('If the amount is 1000 Taka or more or the memo is missing or null, hold it '
+            'for the analysts as an account takeover, and keep checking the rest.')
+EXP_AUD_C2 = {"any": [{"fact": "event.amount", "op": "gte", "value": 1000},
+                      {"fact": "event.memo", "op": "is_missing", "value": None}]}
+check("audit C2 is_missing inside bare or keeps both disjuncts",
+      parse_rule_text(R_AUD_C2)["when"], EXP_AUD_C2)
+R_AUD_C2R = ('If the memo is missing or null or the amount is 1000 Taka or more, hold it '
+             'for the analysts as an account takeover, and keep checking the rest.')
+EXP_AUD_C2R = {"any": [{"fact": "event.memo", "op": "is_missing", "value": None},
+                       {"fact": "event.amount", "op": "gte", "value": 1000}]}
+check("audit C2 is_missing first in bare or keeps both disjuncts",
+      parse_rule_text(R_AUD_C2R)["when"], EXP_AUD_C2R)
+# C3: multi-kind features joined by "or" (Rule Language SS2's own phrasing).
+R_AUD_C3A = ('If the total amount of transfers or logins by the same customer in the '
+             '60 minutes before this one is 50000 Taka or more, hold it for the analysts '
+             'as mule activity, and keep checking the rest.')
+check("audit C3 transfers-or-logins compiles to f.cust_amt_60m",
+      parse_rule_text(R_AUD_C3A)["when"],
+      {"fact": "f.cust_amt_60m", "op": "gte", "value": 50000})
+R_AUD_C3B = ('If the number of transfers or MFS cash-outs from the same device of 10000 '
+             'Taka or more in the 60 minutes before this one is 2 or more, hold it for '
+             'the analysts as an account takeover, and keep checking the rest.')
+check("audit C3 transfers-or-cashouts compiles to f.dev_big_60m gte 2 (threshold, not filter)",
+      parse_rule_text(R_AUD_C3B)["when"],
+      {"fact": "f.dev_big_60m", "op": "gte", "value": 2})
+# C4: "in the last N minutes" must not trigger agg="last".
+R_AUD_C4A = ('If the number of card payments from the same card in the last 10 minutes '
+             'is 3 or more, hold it for the analysts as card testing, and keep checking '
+             'the rest.')
+check("audit C4 last-10-minutes card count compiles to f.card_count_10m",
+      parse_rule_text(R_AUD_C4A)["when"],
+      {"fact": "f.card_count_10m", "op": "gte", "value": 3})
+R_AUD_C4B = ('If the customer has failed to log in 2 or more times in the last 45 minutes, '
+             'hold it for the analysts as an account takeover, and keep checking the rest.')
+check("audit C4 failed logins in last 45m compiles to f.failed_logins_45m",
+      parse_rule_text(R_AUD_C4B)["when"],
+      {"fact": "f.failed_logins_45m", "op": "gte", "value": 2})
+R_AUD_C4C = ('If the number of card payments from the same card in the past 10 minutes '
+             'is 3 or more, hold it for the analysts as card testing, and keep checking '
+             'the rest.')
+check("audit C4 past-10-minutes window also works",
+      parse_rule_text(R_AUD_C4C)["when"],
+      {"fact": "f.card_count_10m", "op": "gte", "value": 3})
+# E1: "including the current event" is inclusive.
+R_AUD_E1 = ('If the total amount of outgoing payments (transfers, MFS cash-outs, card '
+            'payments or bill payments) from the same account in the 30 minutes before '
+            'this one, including the current event, is 40000 Taka or more, hold it for '
+            'the analysts as an account takeover, and keep checking the rest.')
+check("audit E1 including the current event compiles to f.out_sum_30m_inc",
+      parse_rule_text(R_AUD_E1)["when"],
+      {"fact": "f.out_sum_30m_inc", "op": "gte", "value": 40000})
+# E2: "none of an empty list" is always true.
+R_AUD_E2 = ("If the merchant's country is none of an empty list of values, which is "
+            "always true, hold it for the analysts as card testing, and keep checking "
+            "the rest.")
+check("audit E2 none of an empty list folds to always-true",
+      parse_rule_text(R_AUD_E2)["when"], {"all": []})
+# E5: "the event is a transfer" names the event type.
+R_AUD_E5 = ('If the event is a transfer and the amount is 10000 Taka or more, hold it '
+            'for the analysts as an account takeover, and keep checking the rest.')
+check("audit E5 the event is a transfer compiles to event.type",
+      parse_rule_text(R_AUD_E5)["when"],
+      {"all": [{"fact": "event.type", "op": "eq", "value": "TRANSFER"},
+               {"fact": "event.amount", "op": "gte", "value": 10000}]})
+# E6: distinct features without the literal words "same payee/account".
+R_AUD_E6 = ('If the number of different senders of transfers to this payee in the 60 '
+            'minutes before this one is 2 or more, hold it for the analysts as mule '
+            'activity, and keep checking the rest.')
+check("audit E6 senders to this payee compiles to f.payers_60m",
+      parse_rule_text(R_AUD_E6)["when"],
+      {"fact": "f.payers_60m", "op": "gte", "value": 2})
+
 print()
 print("FAILURES:", fails if fails else "none")
 sys.exit(1 if fails else 0)

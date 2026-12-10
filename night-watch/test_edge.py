@@ -215,6 +215,95 @@ st, b = transfer("S-RU", 5, 999999, ts="2026-12-10T22:14:00+06:00")
 check("insufficient funds decline", st == 200 and b["decision"] == "DECLINE"
       and b["reason_codes"] == ["INSUFFICIENT_FUNDS"], f"{st} {b}")
 
+# --- audit C1: drain stalls on TWO lost seqs (used to 500 INTERNAL) ---
+# seq 5 arrives first, seq 3 50ms later; seqs 2 and 4 are never sent.
+st, b = start("S-DRAIN")
+check("drain session start ACK", st == 200 and b["decision"] == "ACK", f"{st} {b}")
+res5 = {}
+t5 = threading.Thread(target=lambda: res5.update({"r": transfer("S-DRAIN", 5, 100,
+                       ts="2026-12-10T22:05:00+06:00")}))
+t5.start()
+time.sleep(0.05)
+st3, b3 = transfer("S-DRAIN", 3, 100, ts="2026-12-10T22:03:00+06:00")
+t5.join()
+st5, b5 = res5["r"]
+check("drain seq3 processes after giving up seq2", st3 == 200 and b3["decision"] == "APPROVE"
+      and b3["balance_after"] == 99900, f"{st3} {b3}")
+check("drain seq5 processes after giving up seq4 (no 500)", st5 == 200
+      and b5["decision"] == "APPROVE" and b5["balance_after"] == 99800, f"{st5} {b5}")
+st, b = transfer("S-DRAIN", 5, 100, ts="2026-12-10T22:05:00+06:00")
+check("drain duplicate seq5 replays first response exactly", st == 200 and b == b5, f"{st} {b}")
+
+# --- audit E3: duplicate with regenerated received_at still replays ---
+ev = {"session_id": "S-DRAIN", "seq": 3, "type": "TRANSFER", "ts": "2026-12-10T22:03:00+06:00",
+      "received_at": "2026-12-10T22:03:00+06:00", "customer": cust(), "account_id": "A-1",
+      "amount": 100, "rail": "NPSB", "device_id": "D-1", "geo": "Dhaka",
+      "counterparty": {"account_id": "X-9", "bank": "Other", "name": "N", "first_seen": None}}
+ev2 = dict(ev, received_at="2026-12-10T22:09:59+06:00")
+st, b = post(ev2)
+check("duplicate with new received_at replays (not 409)", st == 200 and b == b3, f"{st} {b}")
+
+# --- audit E4: null required field is MISSING_FIELD, not INVALID_FIELD ---
+st, b = post({"session_id": "S-DRAIN", "seq": 6, "type": "TRANSFER",
+              "ts": "2026-12-10T22:06:00+06:00", "received_at": "2026-12-10T22:06:00+06:00",
+              "customer": cust(), "account_id": "A-1", "amount": 100, "rail": "NPSB",
+              "device_id": "D-1", "geo": "Dhaka",
+              "counterparty": {"account_id": None, "bank": "Other", "name": "N",
+                               "first_seen": None}})
+check("null counterparty account_id 400 MISSING_FIELD",
+      st == 400 and b == {"error": "MISSING_FIELD"}, f"{st} {b}")
+st, b = post({"session_id": "S-E4", "seq": 1, "type": "SESSION_START",
+              "ts": "2026-12-10T22:00:00+06:00", "received_at": "2026-12-10T22:00:00+06:00",
+              "config": {"night_start": "2026-12-10T22:00:00+06:00",
+                         "night_end": "2026-12-11T04:00:00+06:00",
+                         "hold_capacity_per_hour": 5, "gap_timeout_ms": 1500,
+                         "accounts": [{"account_id": "A-1", "customer_id": "C-1",
+                                       "balance": 100000}],
+                         "rules": {"version": None,
+                                   "default": {"decision": "APPROVE", "reason": "NONE"},
+                                   "rules": []}}})
+check("null ruleset version 400 MISSING_FIELD",
+      st == 400 and b == {"error": "MISSING_FIELD"}, f"{st} {b}")
+
+# --- organizer clarification (Discord 2026-12-10): strictest decision wins ---
+# Several matched rules -> DECLINE > HOLD > APPROVE (not last-matched), and
+# reason_codes only from matched rules whose decision IS the winning one.
+RULES_MULTI = {"version": "R-1", "default": {"decision": "APPROVE", "reason": "NONE"},
+               "rules": [
+                   {"id": "R-DC", "priority": 1, "enabled": True,
+                    "text": "If the amount is 10000 Taka or more, decline it as mule activity, "
+                            "and keep checking the rest."},
+                   {"id": "R-HD", "priority": 2, "enabled": True,
+                    "text": "If the amount is 10000 Taka or more, hold it for the analysts as an "
+                            "account takeover, and keep checking the rest."},
+                   {"id": "R-AP", "priority": 3, "enabled": True,
+                    "text": "If the amount is 100 Taka or more, approve it, "
+                            "and keep checking the rest."}]}
+st, b = start("S-MULTI", rules=RULES_MULTI)
+check("multi-match session start ACK", st == 200 and b["decision"] == "ACK", f"{st} {b}")
+st, b = transfer("S-MULTI", 2, 20000, ts="2026-12-10T22:05:00+06:00")
+check("strictest wins: DECLINE beats later HOLD/APPROVE",
+      st == 200 and b["decision"] == "DECLINE" and b["balance_after"] == 100000, f"{st} {b}")
+check("reason_codes only from winning-decision rules",
+      b["reason_codes"] == ["MULE_ACTIVITY"], f"{st} {b}")
+check("matched_rules still lists every matched rule in evaluation order",
+      b["matched_rules"] == ["R-DC", "R-HD", "R-AP"], f"{st} {b}")
+RULES_HA = {"version": "R-1", "default": {"decision": "APPROVE", "reason": "NONE"},
+            "rules": [
+                {"id": "R-HD", "priority": 1, "enabled": True,
+                 "text": "If the amount is 10000 Taka or more, hold it for the analysts as an "
+                         "account takeover, and keep checking the rest."},
+                {"id": "R-AP", "priority": 2, "enabled": True,
+                 "text": "If the amount is 100 Taka or more, approve it, "
+                         "and keep checking the rest."}]}
+st, b = start("S-HA", rules=RULES_HA)
+st, b = transfer("S-HA", 2, 20000, ts="2026-12-10T22:05:00+06:00")
+check("strictest wins: HOLD beats APPROVE",
+      st == 200 and b["decision"] == "HOLD" and b["balance_after"] == 80000, f"{st} {b}")
+check("HOLD reasons only from HOLD rules",
+      b["reason_codes"] == ["ACCOUNT_TAKEOVER"]
+      and b["matched_rules"] == ["R-HD", "R-AP"], f"{st} {b}")
+
 print()
 print("FAILURES:", fails if fails else "none")
 sys.exit(1 if fails else 0)
