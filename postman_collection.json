@@ -2,14 +2,29 @@
   "info": {
     "name": "Night Watch — Byte City Mission 01",
     "_postman_id": "a7b9f6e2-9c44-4d8a-8c3e-nightwatch01",
-    "description": "Postman v2.1 collection covering GET /health, Night 0 practice events, all 15 event types, and key 400/409 error cases.",
+    "description": "Postman v2.1 collection covering GET /health, Night 0 practice events, all 15 event types, and key 400 error cases with automated pm.test assertions.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
+    { "key": "base_url", "value": "https://nightwatch-production-20d6f855.up.railway.app", "type": "string" },
+    { "key": "n0_sid", "value": "S-014", "type": "string" },
+    { "key": "demo_sid", "value": "S-DEMO", "type": "string" }
+  ],
+  "event": [
     {
-      "key": "base_url",
-      "value": "http://127.0.0.1:8000",
-      "type": "string"
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.test('Response time < 8000ms (spec §12)', function () {",
+          "  pm.expect(pm.response.responseTime).to.be.below(8000);",
+          "});",
+          "pm.test('Response is JSON object', function () {",
+          "  pm.response.to.be.json;",
+          "  pm.expect(pm.response.json()).to.be.an('object');",
+          "});"
+        ]
+      }
     }
   ],
   "item": [
@@ -38,16 +53,43 @@
       }
     },
     {
-      "name": "Night 0 Practice Flow (S-014)",
+      "name": "Night 0 Practice Flow",
       "item": [
         {
           "name": "1. SESSION_START (seq 1)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('n0_sid', 'S-N0-' + Date.now() + '-' + Math.floor(Math.random() * 1000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 ACK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.decision).to.eql('ACK');",
+                  "  pm.expect(j.reason_codes).to.eql(['NONE']);",
+                  "  pm.expect(j.matched_rules).to.eql([]);",
+                  "  pm.expect(j.actions).to.eql([]);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-014\",\n  \"seq\": 1,\n  \"received_at\": \"2026-12-10T22:30:00+06:00\",\n  \"ts\": \"2026-12-10T22:30:00+06:00\",\n  \"type\": \"SESSION_START\",\n  \"config\": {\n    \"night_start\": \"2026-12-10T22:30:00+06:00\",\n    \"night_end\": \"2026-12-11T04:00:00+06:00\",\n    \"hold_capacity_per_hour\": 5,\n    \"gap_timeout_ms\": 1500,\n    \"accounts\": [\n      {\n        \"account_id\": \"A-113\",\n        \"customer_id\": \"C-113\",\n        \"balance\": 80000\n      }\n    ],\n    \"rules\": {\n      \"version\": \"R-1\",\n      \"default\": { \"decision\": \"APPROVE\", \"reason\": \"NONE\" },\n      \"rules\": [\n        {\n          \"id\": \"R-ATO-02\",\n          \"priority\": 10,\n          \"enabled\": true,\n          \"text\": \"If the customer's SIM was swapped 60 minutes ago or less, and it's a transfer to a payee they have never paid before, and on top of both of those either the amount is 50000 Taka or more or the account has already sent 1 or more outgoing payments (transfers, MFS cash-outs, card payments or bill payments) in the 10 minutes before this one, then decline it as an account takeover, freeze the account, and don't check any further rules.\"\n        }\n      ]\n    }\n  }\n}"
+              "raw": "{\n  \"session_id\": \"{{n0_sid}}\",\n  \"seq\": 1,\n  \"received_at\": \"2026-12-10T22:30:00+06:00\",\n  \"ts\": \"2026-12-10T22:30:00+06:00\",\n  \"type\": \"SESSION_START\",\n  \"config\": {\n    \"night_start\": \"2026-12-10T22:30:00+06:00\",\n    \"night_end\": \"2026-12-11T04:00:00+06:00\",\n    \"hold_capacity_per_hour\": 5,\n    \"gap_timeout_ms\": 1500,\n    \"accounts\": [\n      {\n        \"account_id\": \"A-113\",\n        \"customer_id\": \"C-113\",\n        \"balance\": 80000\n      }\n    ],\n    \"rules\": {\n      \"version\": \"R-1\",\n      \"default\": { \"decision\": \"APPROVE\", \"reason\": \"NONE\" },\n      \"rules\": [\n        {\n          \"id\": \"R-ATO-02\",\n          \"priority\": 10,\n          \"enabled\": true,\n          \"text\": \"If the customer's SIM was swapped 60 minutes ago or less, and it's a transfer to a payee they have never paid before, and on top of both of those either the amount is 50000 Taka or more or the account has already sent 1 or more outgoing payments (transfers, MFS cash-outs, card payments or bill payments) in the 10 minutes before this one, then decline it as an account takeover, freeze the account, and don't check any further rules.\"\n        }\n      ]\n    }\n  }\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -58,12 +100,26 @@
         },
         {
           "name": "2. LOGIN Failed (seq 2)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 ACK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().decision).to.eql('ACK');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-014\",\n  \"seq\": 2,\n  \"received_at\": \"2026-12-10T22:40:02+06:00\",\n  \"ts\": \"2026-12-10T22:40:00+06:00\",\n  \"type\": \"LOGIN\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"success\": false\n}"
+              "raw": "{\n  \"session_id\": \"{{n0_sid}}\",\n  \"seq\": 2,\n  \"received_at\": \"2026-12-10T22:40:02+06:00\",\n  \"ts\": \"2026-12-10T22:40:00+06:00\",\n  \"type\": \"LOGIN\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"success\": false\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -74,12 +130,26 @@
         },
         {
           "name": "3. LOGIN Failed (seq 3)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 ACK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().decision).to.eql('ACK');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-014\",\n  \"seq\": 3,\n  \"received_at\": \"2026-12-10T23:06:10+06:00\",\n  \"ts\": \"2026-12-10T23:03:00+06:00\",\n  \"type\": \"LOGIN\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"success\": false\n}"
+              "raw": "{\n  \"session_id\": \"{{n0_sid}}\",\n  \"seq\": 3,\n  \"received_at\": \"2026-12-10T23:06:10+06:00\",\n  \"ts\": \"2026-12-10T23:03:00+06:00\",\n  \"type\": \"LOGIN\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"success\": false\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -90,12 +160,26 @@
         },
         {
           "name": "4. SIM_SWAP (seq 4)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 ACK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().decision).to.eql('ACK');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-014\",\n  \"seq\": 4,\n  \"received_at\": \"2026-12-10T23:05:04+06:00\",\n  \"ts\": \"2026-12-10T23:05:00+06:00\",\n  \"type\": \"SIM_SWAP\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  }\n}"
+              "raw": "{\n  \"session_id\": \"{{n0_sid}}\",\n  \"seq\": 4,\n  \"received_at\": \"2026-12-10T23:05:04+06:00\",\n  \"ts\": \"2026-12-10T23:05:00+06:00\",\n  \"type\": \"SIM_SWAP\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  }\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -106,12 +190,26 @@
         },
         {
           "name": "5. RULES_UPDATE (seq 5)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 ACK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().decision).to.eql('ACK');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-014\",\n  \"seq\": 5,\n  \"received_at\": \"2026-12-10T23:10:00+06:00\",\n  \"ts\": \"2026-12-10T23:10:00+06:00\",\n  \"type\": \"RULES_UPDATE\",\n  \"rules\": {\n    \"version\": \"R-2\",\n    \"default\": { \"decision\": \"APPROVE\", \"reason\": \"NONE\" },\n    \"rules\": [\n      {\n        \"id\": \"R-ATO-02\",\n        \"priority\": 10,\n        \"enabled\": true,\n        \"text\": \"Decline it as an account takeover and freeze the account when three things come together: the customer's latest SIM swap was 60 minutes ago or less, it's a transfer to a payee this customer has never paid before, and either the amount is at least 50000 Taka or this account already made at least 1 outgoing payment (a transfer, MFS cash-out, card payment or bill payment) in the 10 minutes before this one. Once that matches, don't check any further rules.\"\n      },\n      {\n        \"id\": \"R-ATO-03\",\n        \"priority\": 20,\n        \"enabled\": true,\n        \"text\": \"If the customer has failed to log in 2 or more times in the 45 minutes before this event, and their SIM was swapped 60 minutes ago or less, hold it for the analysts as an account takeover, and keep checking the rest.\"\n      }\n    ]\n  }\n}"
+              "raw": "{\n  \"session_id\": \"{{n0_sid}}\",\n  \"seq\": 5,\n  \"received_at\": \"2026-12-10T23:10:00+06:00\",\n  \"ts\": \"2026-12-10T23:10:00+06:00\",\n  \"type\": \"RULES_UPDATE\",\n  \"rules\": {\n    \"version\": \"R-2\",\n    \"default\": { \"decision\": \"APPROVE\", \"reason\": \"NONE\" },\n    \"rules\": [\n      {\n        \"id\": \"R-ATO-02\",\n        \"priority\": 10,\n        \"enabled\": true,\n        \"text\": \"Decline it as an account takeover and freeze the account when three things come together: the customer's latest SIM swap was 60 minutes ago or less, it's a transfer to a payee this customer has never paid before, and either the amount is at least 50000 Taka or this account already made at least 1 outgoing payment (a transfer, MFS cash-out, card payment or bill payment) in the 10 minutes before this one. Once that matches, don't check any further rules.\"\n      },\n      {\n        \"id\": \"R-ATO-03\",\n        \"priority\": 20,\n        \"enabled\": true,\n        \"text\": \"If the customer has failed to log in 2 or more times in the 45 minutes before this event, and their SIM was swapped 60 minutes ago or less, hold it for the analysts as an account takeover, and keep checking the rest.\"\n      }\n    ]\n  }\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -122,12 +220,38 @@
         },
         {
           "name": "6. TRANSFER (seq 6 -> HOLD)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Night 0 seq 6 exact HOLD output', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.decision).to.eql('HOLD');",
+                  "  pm.expect(j.reason_codes).to.eql(['ACCOUNT_TAKEOVER']);",
+                  "  pm.expect(j.matched_rules).to.eql(['R-ATO-03']);",
+                  "  pm.expect(j.actions).to.eql([]);",
+                  "  pm.expect(j.balance_after).to.eql(65000);",
+                  "  pm.expect(j.facts).to.eql({",
+                  "    'f.mins_since_sim_swap': 15,",
+                  "    'counterparty.is_new': true,",
+                  "    'f.out_count_10m': 0,",
+                  "    'f.failed_logins_45m': 2",
+                  "  });",
+                  "  pm.expect(j.explanation).to.be.a('string').and.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-014\",\n  \"seq\": 6,\n  \"received_at\": \"2026-12-10T23:20:03+06:00\",\n  \"ts\": \"2026-12-10T23:20:00+06:00\",\n  \"type\": \"TRANSFER\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"account_id\": \"A-113\",\n  \"rail\": \"NPSB\",\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"counterparty\": {\n    \"account_id\": \"X-771\",\n    \"bank\": \"Eastern Bank\",\n    \"name\": \"Rakib Traders\",\n    \"first_seen\": null\n  },\n  \"amount\": 15000,\n  \"memo\": \"invest bonus\"\n}"
+              "raw": "{\n  \"session_id\": \"{{n0_sid}}\",\n  \"seq\": 6,\n  \"received_at\": \"2026-12-10T23:20:03+06:00\",\n  \"ts\": \"2026-12-10T23:20:00+06:00\",\n  \"type\": \"TRANSFER\",\n  \"customer\": {\n    \"id\": \"C-113\",\n    \"segment\": \"SALARIED\",\n    \"age_band\": \"26-35\",\n    \"avg_monthly_out\": 30000,\n    \"home_geo\": \"Rajshahi\",\n    \"account_age_days\": 1460,\n    \"last_active_days\": 1\n  },\n  \"account_id\": \"A-113\",\n  \"rail\": \"NPSB\",\n  \"device_id\": \"D-ff02\",\n  \"geo\": \"Dhaka\",\n  \"counterparty\": {\n    \"account_id\": \"X-771\",\n    \"bank\": \"Eastern Bank\",\n    \"name\": \"Rakib Traders\",\n    \"first_seen\": null\n  },\n  \"amount\": 15000,\n  \"memo\": \"invest bonus\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -138,12 +262,26 @@
         },
         {
           "name": "7. SESSION_END (seq 7)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 ACK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().decision).to.eql('ACK');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-014\",\n  \"seq\": 7,\n  \"received_at\": \"2026-12-10T23:30:00+06:00\",\n  \"ts\": \"2026-12-10T23:30:00+06:00\",\n  \"type\": \"SESSION_END\"\n}"
+              "raw": "{\n  \"session_id\": \"{{n0_sid}}\",\n  \"seq\": 7,\n  \"received_at\": \"2026-12-10T23:30:00+06:00\",\n  \"ts\": \"2026-12-10T23:30:00+06:00\",\n  \"type\": \"SESSION_END\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -159,12 +297,35 @@
       "item": [
         {
           "name": "SESSION_START (S-DEMO)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('demo_sid', 'S-DEMO-' + Date.now() + '-' + Math.floor(Math.random() * 1000));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 ACK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().decision).to.eql('ACK');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 1,\n  \"ts\": \"2026-12-10T22:00:00+06:00\",\n  \"received_at\": \"2026-12-10T22:00:00+06:00\",\n  \"type\": \"SESSION_START\",\n  \"config\": {\n    \"night_start\": \"2026-12-10T22:00:00+06:00\",\n    \"night_end\": \"2026-12-11T04:00:00+06:00\",\n    \"hold_capacity_per_hour\": 5,\n    \"gap_timeout_ms\": 1500,\n    \"accounts\": [\n      { \"account_id\": \"A-100\", \"customer_id\": \"C-100\", \"balance\": 50000 }\n    ],\n    \"rules\": {\n      \"version\": \"R-DEMO\",\n      \"default\": { \"decision\": \"APPROVE\", \"reason\": \"NONE\" },\n      \"rules\": []\n    }\n  }\n}"
+              "raw": "{\n  \"session_id\": \"{{demo_sid}}\",\n  \"seq\": 1,\n  \"ts\": \"2026-12-10T22:00:00+06:00\",\n  \"received_at\": \"2026-12-10T22:00:00+06:00\",\n  \"type\": \"SESSION_START\",\n  \"config\": {\n    \"night_start\": \"2026-12-10T22:00:00+06:00\",\n    \"night_end\": \"2026-12-11T04:00:00+06:00\",\n    \"hold_capacity_per_hour\": 5,\n    \"gap_timeout_ms\": 1500,\n    \"accounts\": [\n      { \"account_id\": \"A-100\", \"customer_id\": \"C-100\", \"balance\": 50000 }\n    ],\n    \"rules\": {\n      \"version\": \"R-DEMO\",\n      \"default\": { \"decision\": \"APPROVE\", \"reason\": \"NONE\" },\n      \"rules\": []\n    }\n  }\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -175,12 +336,28 @@
         },
         {
           "name": "SALARY_CREDIT",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('SALARY_CREDIT credits 20000 -> 70000', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.decision).to.eql('APPROVE');",
+                  "  pm.expect(j.balance_after).to.eql(70000);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 2,\n  \"ts\": \"2026-12-10T22:01:00+06:00\",\n  \"received_at\": \"2026-12-10T22:01:00+06:00\",\n  \"type\": \"SALARY_CREDIT\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 20000,\n  \"source\": \"Byte Tech Ltd\"\n}"
+              "raw": "{\n  \"session_id\": \"{{demo_sid}}\",\n  \"seq\": 2,\n  \"ts\": \"2026-12-10T22:01:00+06:00\",\n  \"received_at\": \"2026-12-10T22:01:00+06:00\",\n  \"type\": \"SALARY_CREDIT\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 20000,\n  \"source\": \"Byte Tech Ltd\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -191,12 +368,28 @@
         },
         {
           "name": "REMITTANCE_IN",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('REMITTANCE_IN credits 10000 -> 80000', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.decision).to.eql('APPROVE');",
+                  "  pm.expect(j.balance_after).to.eql(80000);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 3,\n  \"ts\": \"2026-12-10T22:02:00+06:00\",\n  \"received_at\": \"2026-12-10T22:02:00+06:00\",\n  \"type\": \"REMITTANCE_IN\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 10000,\n  \"source_country\": \"MY\"\n}"
+              "raw": "{\n  \"session_id\": \"{{demo_sid}}\",\n  \"seq\": 3,\n  \"ts\": \"2026-12-10T22:02:00+06:00\",\n  \"received_at\": \"2026-12-10T22:02:00+06:00\",\n  \"type\": \"REMITTANCE_IN\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 10000,\n  \"source_country\": \"MY\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -207,12 +400,28 @@
         },
         {
           "name": "MFS_CASHOUT",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('MFS_CASHOUT debits 2000 -> 78000', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.decision).to.eql('APPROVE');",
+                  "  pm.expect(j.balance_after).to.eql(78000);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 4,\n  \"ts\": \"2026-12-10T22:03:00+06:00\",\n  \"received_at\": \"2026-12-10T22:03:00+06:00\",\n  \"type\": \"MFS_CASHOUT\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 2000,\n  \"agent_id\": \"AG-101\",\n  \"geo\": \"Dhaka\",\n  \"memo\": \"cash\"\n}"
+              "raw": "{\n  \"session_id\": \"{{demo_sid}}\",\n  \"seq\": 4,\n  \"ts\": \"2026-12-10T22:03:00+06:00\",\n  \"received_at\": \"2026-12-10T22:03:00+06:00\",\n  \"type\": \"MFS_CASHOUT\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 2000,\n  \"agent_id\": \"AG-101\",\n  \"geo\": \"Dhaka\",\n  \"memo\": \"cash\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -223,12 +432,28 @@
         },
         {
           "name": "CARD_TXN",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('CARD_TXN debits 1500 -> 76500', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.decision).to.eql('APPROVE');",
+                  "  pm.expect(j.balance_after).to.eql(76500);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 5,\n  \"ts\": \"2026-12-10T22:04:00+06:00\",\n  \"received_at\": \"2026-12-10T22:04:00+06:00\",\n  \"type\": \"CARD_TXN\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 1500,\n  \"card_id\": \"CARD-9\",\n  \"merchant\": { \"id\": \"M-1\", \"category\": \"GROCERY\", \"country\": \"BD\" },\n  \"entry_mode\": \"POS\"\n}"
+              "raw": "{\n  \"session_id\": \"{{demo_sid}}\",\n  \"seq\": 5,\n  \"ts\": \"2026-12-10T22:04:00+06:00\",\n  \"received_at\": \"2026-12-10T22:04:00+06:00\",\n  \"type\": \"CARD_TXN\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 1500,\n  \"card_id\": \"CARD-9\",\n  \"merchant\": { \"id\": \"M-1\", \"category\": \"GROCERY\", \"country\": \"BD\" },\n  \"entry_mode\": \"POS\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -239,12 +464,28 @@
         },
         {
           "name": "BILL_PAY",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('BILL_PAY debits 800 -> 75700', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  const j = pm.response.json();",
+                  "  pm.expect(j.decision).to.eql('APPROVE');",
+                  "  pm.expect(j.balance_after).to.eql(75700);",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 6,\n  \"ts\": \"2026-12-10T22:05:00+06:00\",\n  \"received_at\": \"2026-12-10T22:05:00+06:00\",\n  \"type\": \"BILL_PAY\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 800,\n  \"biller_category\": \"ELECTRICITY\"\n}"
+              "raw": "{\n  \"session_id\": \"{{demo_sid}}\",\n  \"seq\": 6,\n  \"ts\": \"2026-12-10T22:05:00+06:00\",\n  \"received_at\": \"2026-12-10T22:05:00+06:00\",\n  \"type\": \"BILL_PAY\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 800,\n  \"biller_category\": \"ELECTRICITY\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -255,12 +496,26 @@
         },
         {
           "name": "DEVICE_CHANGE",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 ACK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().decision).to.eql('ACK');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 7,\n  \"ts\": \"2026-12-10T22:06:00+06:00\",\n  \"received_at\": \"2026-12-10T22:06:00+06:00\",\n  \"type\": \"DEVICE_CHANGE\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"old_device_id\": \"D-1\",\n  \"new_device_id\": \"D-2\"\n}"
+              "raw": "{\n  \"session_id\": \"{{demo_sid}}\",\n  \"seq\": 7,\n  \"ts\": \"2026-12-10T22:06:00+06:00\",\n  \"received_at\": \"2026-12-10T22:06:00+06:00\",\n  \"type\": \"DEVICE_CHANGE\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"old_device_id\": \"D-1\",\n  \"new_device_id\": \"D-2\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -271,12 +526,26 @@
         },
         {
           "name": "PASSWORD_RESET",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 ACK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().decision).to.eql('ACK');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 8,\n  \"ts\": \"2026-12-10T22:07:00+06:00\",\n  \"received_at\": \"2026-12-10T22:07:00+06:00\",\n  \"type\": \"PASSWORD_RESET\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"device_id\": \"D-2\",\n  \"method\": \"SMS_OTP\"\n}"
+              "raw": "{\n  \"session_id\": \"{{demo_sid}}\",\n  \"seq\": 8,\n  \"ts\": \"2026-12-10T22:07:00+06:00\",\n  \"received_at\": \"2026-12-10T22:07:00+06:00\",\n  \"type\": \"PASSWORD_RESET\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"device_id\": \"D-2\",\n  \"method\": \"SMS_OTP\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -287,12 +556,26 @@
         },
         {
           "name": "BENEFICIARY_ADD",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 ACK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().decision).to.eql('ACK');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 9,\n  \"ts\": \"2026-12-10T22:08:00+06:00\",\n  \"received_at\": \"2026-12-10T22:08:00+06:00\",\n  \"type\": \"BENEFICIARY_ADD\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"beneficiary\": { \"account_id\": \"X-500\", \"bank\": \"BRAC Bank\", \"name\": \"Friend\" }\n}"
+              "raw": "{\n  \"session_id\": \"{{demo_sid}}\",\n  \"seq\": 9,\n  \"ts\": \"2026-12-10T22:08:00+06:00\",\n  \"received_at\": \"2026-12-10T22:08:00+06:00\",\n  \"type\": \"BENEFICIARY_ADD\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"beneficiary\": { \"account_id\": \"X-500\", \"bank\": \"BRAC Bank\", \"name\": \"Friend\" }\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -303,12 +586,26 @@
         },
         {
           "name": "ANALYST_VERDICT",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 ACK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "  pm.expect(pm.response.json().decision).to.eql('ACK');",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 10,\n  \"ts\": \"2026-12-10T22:09:00+06:00\",\n  \"received_at\": \"2026-12-10T22:09:00+06:00\",\n  \"type\": \"ANALYST_VERDICT\",\n  \"ref_seq\": 4,\n  \"verdict\": \"LEGIT\"\n}"
+              "raw": "{\n  \"session_id\": \"{{demo_sid}}\",\n  \"seq\": 10,\n  \"ts\": \"2026-12-10T22:09:00+06:00\",\n  \"received_at\": \"2026-12-10T22:09:00+06:00\",\n  \"type\": \"ANALYST_VERDICT\",\n  \"ref_seq\": 4,\n  \"verdict\": \"LEGIT\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -324,6 +621,20 @@
       "item": [
         {
           "name": "400 MALFORMED_JSON",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 MALFORMED_JSON', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'MALFORMED_JSON' });",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
@@ -340,12 +651,26 @@
         },
         {
           "name": "400 MISSING_FIELD",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 MISSING_FIELD', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'MISSING_FIELD' });",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-014\",\n  \"seq\": 99,\n  \"type\": \"LOGIN\",\n  \"ts\": \"2026-12-10T23:31:00+06:00\",\n  \"received_at\": \"2026-12-10T23:31:00+06:00\"\n}"
+              "raw": "{\n  \"session_id\": \"{{n0_sid}}\",\n  \"seq\": 99,\n  \"type\": \"LOGIN\",\n  \"ts\": \"2026-12-10T23:31:00+06:00\",\n  \"received_at\": \"2026-12-10T23:31:00+06:00\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -356,12 +681,26 @@
         },
         {
           "name": "400 INVALID_FIELD (amount <= 0)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 INVALID_FIELD', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'INVALID_FIELD' });",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 99,\n  \"ts\": \"2026-12-10T22:10:00+06:00\",\n  \"received_at\": \"2026-12-10T22:10:00+06:00\",\n  \"type\": \"BILL_PAY\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 0,\n  \"biller_category\": \"ELECTRICITY\"\n}"
+              "raw": "{\n  \"session_id\": \"{{demo_sid}}\",\n  \"seq\": 99,\n  \"ts\": \"2026-12-10T22:10:00+06:00\",\n  \"received_at\": \"2026-12-10T22:10:00+06:00\",\n  \"type\": \"BILL_PAY\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-100\",\n  \"amount\": 0,\n  \"biller_category\": \"ELECTRICITY\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -372,12 +711,26 @@
         },
         {
           "name": "400 UNKNOWN_TYPE",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 UNKNOWN_TYPE', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'UNKNOWN_TYPE' });",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 99,\n  \"ts\": \"2026-12-10T22:10:00+06:00\",\n  \"received_at\": \"2026-12-10T22:10:00+06:00\",\n  \"type\": \"UNKNOWN_EVENT\"\n}"
+              "raw": "{\n  \"session_id\": \"{{demo_sid}}\",\n  \"seq\": 99,\n  \"ts\": \"2026-12-10T22:10:00+06:00\",\n  \"received_at\": \"2026-12-10T22:10:00+06:00\",\n  \"type\": \"UNKNOWN_EVENT\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",
@@ -388,6 +741,20 @@
         },
         {
           "name": "400 UNKNOWN_SESSION",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 UNKNOWN_SESSION', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'UNKNOWN_SESSION' });",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
@@ -404,12 +771,26 @@
         },
         {
           "name": "400 UNKNOWN_ACCOUNT",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 UNKNOWN_ACCOUNT', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'UNKNOWN_ACCOUNT' });",
+                  "});"
+                ]
+              }
+            }
+          ],
           "request": {
             "method": "POST",
             "header": [{"key": "Content-Type", "value": "application/json"}],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"session_id\": \"S-DEMO\",\n  \"seq\": 99,\n  \"ts\": \"2026-12-10T22:10:00+06:00\",\n  \"received_at\": \"2026-12-10T22:10:00+06:00\",\n  \"type\": \"BILL_PAY\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-UNKNOWN\",\n  \"amount\": 100,\n  \"biller_category\": \"ELECTRICITY\"\n}"
+              "raw": "{\n  \"session_id\": \"{{demo_sid}}\",\n  \"seq\": 99,\n  \"ts\": \"2026-12-10T22:10:00+06:00\",\n  \"received_at\": \"2026-12-10T22:10:00+06:00\",\n  \"type\": \"BILL_PAY\",\n  \"customer\": { \"id\": \"C-100\", \"segment\": \"SALARIED\", \"age_band\": \"26-35\", \"account_age_days\": 365, \"last_active_days\": 1, \"avg_monthly_out\": 25000, \"home_geo\": \"Dhaka\" },\n  \"account_id\": \"A-UNKNOWN\",\n  \"amount\": 100,\n  \"biller_category\": \"ELECTRICITY\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/decide",

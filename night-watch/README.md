@@ -53,9 +53,28 @@ Also verified: unparseable ruleset → `422 COMPILATION_FAILED` (no key set), th
 night then runs on its default, a duplicate of the 422 repeats the 422, and 30
 parallel transfers on one account produce 30 exact sequential balances.
 
+## Live Production & QA Suite
+
+- **Live Production URL (Railway):** `https://nightwatch-production-20d6f855.up.railway.app`
+- **Health check:** `curl https://nightwatch-production-20d6f855.up.railway.app/health` → `{"status":"ok"}`
+
+Run the black-box `pytest` + `httpx` compliance suite (from the repository root) against local or live deployment:
+
+```bash
+pip install pytest httpx
+BASE_URL=https://nightwatch-production-20d6f855.up.railway.app python -m pytest -v tests
+```
+
+Or run `postman_collection.json` via Postman CLI from the repository root (`postman collection run postman_collection.json`).
+
 ## Deploy
 
-**Fly.io (recommended for the 48-hour evaluation window — no sleep):**
+**Railway (Live Production):**
+
+- Service URL: `https://nightwatch-production-20d6f855.up.railway.app`
+- Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1`
+
+**Fly.io (alternative — no sleep):**
 
 ```bash
 fly launch --no-deploy   # or: fly apps create night-watch
@@ -129,16 +148,17 @@ live and unchanged until 14 Dec, 10:00 PM.
 
 ## Tech stack
 
-Python 3.12, FastAPI + Uvicorn (single worker, in-memory state, no database),
-stdlib only besides the two packages above. No external calls at request time.
+- **Runtime & HTTP:** Python 3.12, **FastAPI**, **Uvicorn** (single worker `--workers 1`, in-memory state, no database)
+- **QA & Testing:** **pytest**, **httpx**, Postman Collection v2.1
+- **Optional Fallback:** `google-genai` (`gemini-2.5-flash` at compile time only if `GEMINI_API_KEY` is set)
+- No external calls at per-event request time.
 
 ## AI tools used
 
+- **Google Antigravity** and **Gemini** — QA test automation (`../tests/`), spec compliance auditing, `../postman_collection.json`, and documentation.
 - **Muse** (Meta) — wrote this service during the event window.
-- **Puku** (Puku.sh Power plan; Opus 4.8 / Puku-ai 2.7 / 2.8) — assisted
-  development during the event.
-- **Gemini 2.5 Flash** (Google) — fallback rule compiler only, when
-  `GEMINI_API_KEY` is set; never used per-event.
+- **Puku** (Puku.sh Power plan; Opus 4.8 / Puku-ai 2.7 / 2.8) — assisted development during the event.
+- **Gemini 2.5 Flash** (Google) — fallback rule compiler only, when `GEMINI_API_KEY` is set; never used per-event.
 
 ## Files
 

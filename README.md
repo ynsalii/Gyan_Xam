@@ -10,9 +10,28 @@ rules into exact rules, and answers every event in the same HTTP response. It ca
 | `GET /health` | `{"status":"ok"}` |
 | `POST /decide` | one event in, one decision out |
 
+**Live Production URL (Railway):** `https://nightwatch-production-20d6f855.up.railway.app`
+
+```bash
+curl https://nightwatch-production-20d6f855.up.railway.app/health
+```
+
 ## Run it
 
-Needs Node.js 20 or newer (built and tested on 24).
+### Production Python Backend (`night-watch/`, FastAPI + Uvicorn)
+
+Requires Python 3.11+ (`--workers 1` is required so all session state stays in one process):
+
+```bash
+cd night-watch
+python -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000 --workers 1
+curl http://127.0.0.1:8000/health
+```
+
+### TypeScript Service (`src/`, Fastify + Zod)
+
+Needs Node.js 20 or newer (built and tested on 24):
 
 ```bash
 npm ci
@@ -22,10 +41,27 @@ npm start          # port 8000, or $PORT
 curl localhost:8000/health
 ```
 
+## QA & Spec Compliance Suite (`tests/` + `postman_collection.json`)
+
+The `pytest` + `httpx` suite targets `BASE_URL` (defaulting to `http://127.0.0.1:8000`) and validates Night 0 replay, validation (`400`/`409`), out-of-order waves, concurrency, ledger mechanics, built-in facts, and Rule Language §1.7 semantics.
+
+```bash
+pip install pytest httpx
+BASE_URL=https://nightwatch-production-20d6f855.up.railway.app python -m pytest -v tests
+```
+
+Or run the Postman v2.1 collection (`postman_collection.json`, pre-configured with `base_url = https://nightwatch-production-20d6f855.up.railway.app`):
+
+```bash
+npm install -g postman-cli
+postman collection run postman_collection.json
+```
+
 ## Deploy
 
 Run **exactly one instance**, because all state is in memory.
 
+- **Railway (Live Production):** Deployed at `https://nightwatch-production-20d6f855.up.railway.app`
 - **Render:** New > Blueprint > this repository (`render.yaml`).
 - **Anything that runs Docker:** `docker build -t night-watch . && docker run -p 8000:8000 night-watch`
 
@@ -39,12 +75,14 @@ Start with [docs/architecture.md](docs/architecture.md). Assumptions are in
 
 ## Tech stack and credits
 
-TypeScript, Node.js, [Fastify](https://fastify.dev) (HTTP), [Zod](https://zod.dev) (validation),
-[Vitest](https://vitest.dev) (tests). The Night 0 fixture is the organisers' practice file.
+- **Python Service (`night-watch/`):** Python 3.11/3.12, [FastAPI](https://fastapi.tiangolo.com), [Uvicorn](https://www.uvicorn.org), `google-genai` (optional fallback compiler)
+- **TypeScript Service (`src/`):** TypeScript, Node.js, [Fastify](https://fastify.dev) (HTTP), [Zod](https://zod.dev) (validation), [Vitest](https://vitest.dev) (tests)
+- **QA & Testing:** [pytest](https://docs.pytest.org), [httpx](https://www.python-httpx.org), Postman Collection v2.1
+- **Fixtures:** Night 0 fixture is the organisers' practice file.
 
 ## AI tools used
 
-- **Claude Code** (Anthropic, Claude Opus 5.5) wrote this TypeScript service, its tests and its documents during the event.
-- The team's earlier Python prototype, in this repository's history, was written with **Muse** (Meta) and **Puku**.
-  It served as an independent implementation to compare answers with.
-- No AI model runs inside the service.
+- **Google Antigravity** and **Gemini** — QA test engineering (`tests/`), spec compliance auditing, `postman_collection.json`, documentation, and optional Gemini 2.5 Flash fallback compiler support.
+- **Claude Code** (Anthropic, Claude Opus 5.5) wrote the TypeScript service (`src/`), its tests and its documents during the event.
+- **Muse** (Meta) and **Puku** assisted development of the Python service (`night-watch/`).
+- No AI model runs on per-event requests at runtime.

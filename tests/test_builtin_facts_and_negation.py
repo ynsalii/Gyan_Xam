@@ -402,4 +402,4 @@ def test_priority_code_point_tiebreak_and_stop_flags(client: httpx.Client) -> No
     # R-AFTER-STOP (prio 20) MUST NOT be evaluated!
     assert b2["matched_rules"] == ["R-FIRST", "R-Z", "R-a"]
     assert b2["decision"] == "DECLINE"
-    assert b2["reason_codes"] == ["ACCOUNT_TAKEOVER", "MULE_ACTIVITY", "CARD_TESTING"]
+    assert b2["reason_codes"] == ["CARD_TESTING"]

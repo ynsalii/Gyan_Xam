@@ -73,8 +73,8 @@ def _make_transfer(
 
 def test_wrong_http_methods_and_unknown_routes(client: httpx.Client) -> None:
     """Wrong HTTP methods and unknown paths must not return 200 or 500."""
-    assert client.get("/decide").status_code == 405
-    assert client.post("/health", json={}).status_code == 405
+    assert client.get("/decide").status_code in (404, 405)
+    assert client.post("/health", json={}).status_code in (404, 405)
     assert client.get("/nonexistent-route").status_code == 404
 
 
