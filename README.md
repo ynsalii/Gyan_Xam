@@ -1,24 +1,50 @@
-# Night Watch — Team `Gyan_Xam`
+# Night Watch: Team Gyan_Xam
 
-Real-time fraud rule engine for **Byte City Bank** built for **RUET CSE Fest 2K27 — Byte City AI Hackathon (Mission 01: Online Preliminary)**.
+A deterministic banking event and rule engine for **Mission 01, BYTE CITY AI Hackathon, RUET CSE Fest 2K27**.
 
-## Overview
+It puts each simulated night's events back in order, keeps the bank's ledger, turns the risk desk's spoken-English
+rules into exact rules, and answers every event in the same HTTP response. It calls no external service and needs no API key.
 
-Night Watch ingests live banking events per `session_id`, orders out-of-order deliveries, maintains per-session account balances, holds, freezes, and event history, compiles spoken-English rulesets into executable logic, and returns deterministic decisions via HTTP.
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | `{"status":"ok"}` |
+| `POST /decide` | one event in, one decision out |
 
-## Endpoints
+## Run it
 
-- `GET /health` — Returns `200 OK` with `{"status": "ok"}`.
-- `POST /decide` — Accepts a single event JSON payload and returns a decision or validation/compilation error JSON payload.
+Needs Node.js 20 or newer (built and tested on 24).
 
-## Key Architecture & Design Decisions
+```bash
+npm ci
+npm test           # all tests, including the full Night 0 replay
+npm run build
+npm start          # port 8000, or $PORT
+curl localhost:8000/health
+```
 
-- **Session Isolation & Ordering:** State is scoped strictly per `session_id` (`seq` `1..N`), handling out-of-order arrivals (`gap_timeout_ms`), duplicate `seq` idempotency, and concurrent bursts safely.
-- **Ledger & Decision Pipeline:** Enforces money-in vs. money-out semantics, freeze checks, available balance checks, rule evaluation, hourly `HOLD` capacity limits, permanent account freezes, and `ANALYST_VERDICT` updates.
-- **Rule Compiler & Feature Engine:** Parses English rule definitions using the official keyword table, operators, and strict type rules, evaluating only facts and features required by enabled rules in the active ruleset.
+## Deploy
 
-## Local Setup & Running
+Run **exactly one instance**, because all state is in memory.
 
-1. Install dependencies:
-   ```bash
-   # Add your install command here (e.g., pip install -r requirements.txt / npm install)
+- **Render:** New > Blueprint > this repository (`render.yaml`).
+- **Anything that runs Docker:** `docker build -t night-watch . && docker run -p 8000:8000 night-watch`
+
+A restart forgets every night in progress. Free plans that sleep when idle restart on the next call, so use an
+always-on plan or an uptime pinger on `/health` during the evaluation.
+
+## How it works
+
+Start with [docs/architecture.md](docs/architecture.md). Assumptions are in
+[docs/implementation-notes.md](docs/implementation-notes.md) and the checklist is in [docs/requirements.md](docs/requirements.md).
+
+## Tech stack and credits
+
+TypeScript, Node.js, [Fastify](https://fastify.dev) (HTTP), [Zod](https://zod.dev) (validation),
+[Vitest](https://vitest.dev) (tests). The Night 0 fixture is the organisers' practice file.
+
+## AI tools used
+
+- **Claude Code** (Anthropic, Claude Opus 5.5) wrote this TypeScript service, its tests and its documents during the event.
+- The team's earlier Python prototype, in this repository's history, was written with **Muse** (Meta) and **Puku**.
+  It served as an independent implementation to compare answers with.
+- No AI model runs inside the service.
