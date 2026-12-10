@@ -41,8 +41,13 @@ ruleset the hand parser cannot compile.
 
 Night 0 replay: **7/7 deliveries match exactly** (incl. seq 6: HOLD by R-ATO-03,
 `balance_after` 65000, facts `{f.mins_since_sim_swap: 15, counterparty.is_new: true,
-f.out_count_10m: 0, f.failed_logins_45m: 2}`). Edge suite: **34/34 checks pass**.
-Parser suite: **51 checks pass** (incl. QA regression checks for parser bugs 1–5).
+f.out_count_10m: 0, f.failed_logins_45m: 2}`). Edge suite: **47/47 checks pass**.
+Parser suite: **62 checks pass** (incl. QA regression checks for bugs 1–5 and the
+independent-audit fixes: two-lost-seq drain stall, `is_missing` inside `or`,
+multi-kind features, "in the last N minutes", inclusive phrasing, empty-list
+`none of`). Decision rule (organizer clarification 2026-12-10): with several
+matched rules the strictest decision wins (DECLINE > HOLD > APPROVE), and
+`reason_codes` come only from matched rules whose decision is the winning one.
 Hidden nights: **74 pass**. Rush: **13 pass**. Fuzz: **89 pass**.
 Also verified: unparseable ruleset → `422 COMPILATION_FAILED` (no key set), the
 night then runs on its default, a duplicate of the 422 repeats the 422, and 30
