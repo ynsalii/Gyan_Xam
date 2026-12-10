@@ -44,7 +44,7 @@ function read(text: string, lexer: Lexer): Phrase {
 const LOGIN_WORDS = /\blog(?:ged|ging|s)?[ -]?(?:in|on)s?\b|\blogins?\b|\bsign(?:ed)?[ -]?ins?\b/;
 const FAILED = /\bfail|unsuccessful|did(?: not|n't) (?:work|succeed)/;
 const SUCCEEDED = /\bsuccess(?:ful)?|\bsucceed|\bworked\b|\blogged in\b/;
-const NEW_PAYEE = /never (?:been )?(?:paid|sent)|\bnew (?:payee|recipient|beneficiar)|(?:not|n't|never) (?:been )?paid|first[- ]time payee|payees? (?:who|that) (?:is|are|was|were) new/;
+const NEW_PAYEE = /never (?:been )?(?:paid|sent)|\bfirst time\b.*\b(?:pay(?:s|ing)?|paid|sends?|sending)\b(?!.*\bago\b)|\bnew (?:payee|recipient|beneficiar)|(?:not|n't|never) (?:been )?paid|first[- ]time payee|payees? (?:who|that) (?:is|are|was|were) new/;
 const DEVICE_CHANGE = /\bdevice (?:change|switch|was changed|has changed)|\b(?:changed|switched|moved|replaced)\b.*\b(?:device|phone|handset)s?\b|\b(?:device|phone)\b.*\b(?:changed|switched|moved) to\b/;
 
 function typesOf(p: Phrase): EventType[] {
@@ -131,14 +131,15 @@ const isText = (v: Scalar | Scalar[] | undefined) => (Array.isArray(v) ? v.some(
 const FIELDS: [RegExp, string][] = [
   [/\bpercent(?:age)?\b|\bper cent\b|%/, 'txn.amount_pct_of_monthly_avg'],
   [/\baverage\b.*\bmonth|\bmonth\w*\b.*\baverage\b/, 'event.customer.avg_monthly_out'],
-  [/\bbalance\b|\b(?:could|can|able to) (?:still )?spend\b|\bleft to spend\b|\bavailable (?:funds|money)\b|\bstill (?:had|has|have) (?:available|left)\b/, 'account.balance'],
+  [/\bbalance\b|\b(?:could|can|able to) (?:still )?spend\b|\bleft to spend\b|\bavailable (?:funds|money)\b|\bstill (?:had|has|have) (?:available|left)\b|\bspendable\b|\baccount (?:holds|held|contains)\b/, 'account.balance'],
   [/\bhours?\b|\bclock\b/, 'txn.hour'],
-  [/\b(?:account|it) (?:was |is |has been )?(?:first )?open(?:ed)?\b|\bopen(?:ed|ing)\b.*\baccount\b|\baccount\b.*\b(?:old|age|opened|open)\b|\bage of\b.*\baccount\b/, 'event.customer.account_age_days'],
-  [/\b(?:in)?activ(?:e|ity)\b|\bdormant\b/, 'event.customer.last_active_days'],
+  [/\b(?:account|it) (?:was |is |has been )?(?:first )?open(?:ed)?\b|\bopen(?:ed|ing)\b.*\baccount\b|\baccount\b.*\b(?:old|age|opened|open)\b|\bage of\b.*\baccount\b|\b(?:had|held) (?:their|the|an|this) account\b|\bjoined\b|\bcustomer (?:of|with|at) (?:the|this) bank\b/, 'event.customer.account_age_days'],
+  [/\b(?:in)?activ(?:e|ity)\b|\bdormant\b|\b(?:customer|they) (?:was|were|had been|has been) (?:away|gone|silent|quiet)\b|(?:not|n't) (?:been )?(?:used|touched)\b/, 'event.customer.last_active_days'],
   [/\bmemo\b|\bnote\b|\bfree text\b/, 'event.memo'],
   [/\bage(?:d| band| group| range)?\b|\byears old\b/, 'event.customer.age_band'],
   [/\bsegment\b|\bkind of customer\b|\bcustomer type\b/, 'event.customer.segment'],
   [new RegExp(`\\b${PAYEE}'?s?'?s? bank\\b|\\bbank\\b.*\\b${PAYEE}|\\b${PAYEE}\\b.*\\bbank\\b`), 'event.counterparty.bank'],
+  [new RegExp(`\\b${PAYEE}\\b.*\\b(?:banks? with|held (?:at|with|by)|is (?:at|with))(?! *[a-z])`), 'event.counterparty.bank'],
   [new RegExp(`\\b${PAYEE}(?:'s)? name\\b|\\bname\\b.*\\b${PAYEE}|\\b${PAYEE}\\b.*\\b(?:named|called|name)\\b`), 'event.counterparty.name'],
   [new RegExp(`\\b${PAYEE}(?:'s)? account\\b|\\baccount\\b.*\\b${PAYEE}|\\b${PAYEE}\\b.*\\baccount\\b`), 'event.counterparty.account_id'],
   [/\bmerchant\b.*\b(?:countr\w*|based|located)\b|\bcountry\b.*\bmerchant\b|\bshop\b.*\bcountry\b/, 'event.merchant.country'],
@@ -220,6 +221,8 @@ function linkOne(raw: string, lexer: Lexer): Linked {
     const v = p.values[0]!;
     ops = [{ t: 'op', op: /\bnot\b|n't\b/.test(s) && !/\bnot paid\b/.test(s) ? 'neq' : 'eq', value: v.value, unit: v.unit, enumOf: v.enumOf }];
   } else if (ops.length === 0 && p.values.length > 1) {
+    // "lives in "A" and pays from "B"" is two facts, not a list.
+    if (/\u27e7 (?:and|,)(?: [a-z'-]+){2,} \u27e6/.test(text)) return null;
     ops = [{ t: 'op', op: 'in', value: p.values.map((v) => v.value), enumOf: p.values[0]!.enumOf }];
   }
 
@@ -247,7 +250,7 @@ function linkOne(raw: string, lexer: Lexer): Linked {
   if (op && latest && /\bmemo\b/.test(s)) {
     return { node: leaf(p.types.includes('MFS_CASHOUT') ? 'f.last_out_memo' : 'f.last_memo', op), cost: 0 };
   }
-  if (op && /\bpassword\b/.test(s) && (/\bmethod\b|\bhow\b|\bway\b/.test(s) || isText(op.value))) {
+  if (op && (/\bpassword\b/.test(s) || (latest && /\breset\b/.test(s))) && (/\bmethod\b|\bhow\b|\bway\b/.test(s) || isText(op.value))) {
     return { node: leaf(latest || !/\bthis\b/.test(s) ? 'f.last_reset_method' : 'event.method', op), cost: 0 };
   }
   const minutes = op?.unit === 'minute' || /\bminutes?\b/.test(s);
@@ -311,7 +314,7 @@ function linkOne(raw: string, lexer: Lexer): Linked {
       return yesNo('txn.geo_is_home', op, NEGATIVE.test(s) === away);
     }
   }
-  if (op && HOME.test(s) && isText(op.value)) return own('event.customer.home_geo');
+  if (op && (HOME.test(s) || /\b(?:customer|they) lives?\b/.test(s)) && isText(op.value)) return own('event.customer.home_geo');
   if (op?.enumOf) return own(op.enumOf);
 
   if (TYPE_ONLY.test(s) && p.types.length > 0 && !op) {
@@ -322,6 +325,7 @@ function linkOne(raw: string, lexer: Lexer): Linked {
   }
 
   if (op) {
+    if (op.unit === 'hour') return own('txn.hour');
     if (op.unit === 'percent') return own('txn.amount_pct_of_monthly_avg');
     const bare = s.replace(/\b(?:it|is|are|was|also|and|but|that|the|taka|minutes?|still|yet)\b|[^a-z]/g, '');
     if (bare === '') return { node: leaf(SAME_SUBJECT, op), cost: 0.2 };

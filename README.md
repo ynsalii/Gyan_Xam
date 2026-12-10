@@ -10,11 +10,20 @@ rules into exact rules, and answers every event in the same HTTP response. It ca
 | `GET /health` | `{"status":"ok"}` |
 | `POST /decide` | one event in, one decision out |
 
+ qa-tests
 **Live Production URL (Railway):** `https://nightwatch-production-20d6f855.up.railway.app`
 
 ```bash
 curl https://nightwatch-production-20d6f855.up.railway.app/health
 ```
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `/` (`src`, `tests`, `docs`) | this TypeScript service |
+| `night-watch/` | a separate Python implementation by a teammate, with its own README and deployment files |
+ main
 
 ## Run it
 
@@ -61,7 +70,11 @@ postman collection run postman_collection.json
 
 Run **exactly one instance**, because all state is in memory.
 
+ qa-tests
 - **Railway (Live Production):** Deployed at `https://nightwatch-production-20d6f855.up.railway.app`
+
+- **Fly.io:** `fly apps create <name>`, put that name in `fly.toml`, then `fly deploy --ha=false` (one machine, always on).
+ main
 - **Render:** New > Blueprint > this repository (`render.yaml`).
 - **Anything that runs Docker:** `docker build -t night-watch . && docker run -p 8000:8000 night-watch`
 
@@ -82,7 +95,14 @@ Start with [docs/architecture.md](docs/architecture.md). Assumptions are in
 
 ## AI tools used
 
+ qa-tests
 - **Google Antigravity** and **Gemini** — QA test engineering (`tests/`), spec compliance auditing, `postman_collection.json`, documentation, and optional Gemini 2.5 Flash fallback compiler support.
 - **Claude Code** (Anthropic, Claude Opus 5.5) wrote the TypeScript service (`src/`), its tests and its documents during the event.
 - **Muse** (Meta) and **Puku** assisted development of the Python service (`night-watch/`).
 - No AI model runs on per-event requests at runtime.
+
+- **Claude Code** (Anthropic, Claude Opus 5.5) wrote this TypeScript service, its tests and its documents during the event.
+- The Python implementation in `night-watch/` lists its own AI tools in [its README](night-watch/README.md).
+  An earlier version of it served as an independent implementation to compare answers with.
+- No AI model runs inside the service.
+ main
